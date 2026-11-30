@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Keep shared signed-in workspace navigation in `src/components/inventory/app-shell.tsx` and each school module in its own TanStack leaf route; this preserves consistent navigation and route-specific page metadata.
