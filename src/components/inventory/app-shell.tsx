@@ -14,9 +14,11 @@ import {
   Store,
   Wrench,
 } from "lucide-react";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuthGuard } from "@/lib/use-auth-guard";
 import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
 import {
   Sidebar,
@@ -60,6 +62,21 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (router) => router.location.pathname });
   const isDashboard = pathname === "/dashboard";
   const fiscalYear = getThaiFiscalYear(new Date());
+  const navigate = useNavigate();
+  const { session, checking } = useAuthGuard();
+
+  async function handleSignOut() {
+    await supabase.auth.signOut();
+    await navigate({ to: "/" });
+  }
+
+  if (checking || !session) {
+    return (
+      <div className="flex min-h-svh items-center justify-center text-sm text-muted-foreground">
+        กำลังตรวจสอบสิทธิ์...
+      </div>
+    );
+  }
 
   return (
     <SidebarProvider defaultOpen>
@@ -121,14 +138,17 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
             <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
               <p className="truncate text-sm font-semibold">เจ้าหน้าที่พัสดุ</p>
-              <p className="truncate text-xs text-sidebar-foreground/65">บัญชีตัวอย่าง</p>
+              <p className="truncate text-xs text-sidebar-foreground/65">{session.user.email?.replace(/@bdmss\.local$/, "")}</p>
             </div>
           </div>
-          <Button asChild variant="ghost" className="justify-start text-sidebar-foreground">
-            <Link to="/">
-              <LogOut aria-hidden="true" />
-              <span className="group-data-[collapsible=icon]:hidden">กลับหน้าเข้าสู่ระบบ</span>
-            </Link>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={handleSignOut}
+            className="justify-start text-sidebar-foreground"
+          >
+            <LogOut aria-hidden="true" />
+            <span className="group-data-[collapsible=icon]:hidden">ออกจากระบบ</span>
           </Button>
         </SidebarFooter>
       </Sidebar>
