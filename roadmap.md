@@ -1,6 +1,4 @@
 # Roadmap
 
-- [ ] Finish the first release screen set: login presentation, shared workspace navigation, and dashboard with sample school data.
-- [ ] Implement username-only sign-in for the requested @min account through real authentication; never store the password in page code.
-- [ ] Connect the teacher directory after identifying its table/API and confirming the safe access policy; the service URL is available.
-- [ ] Add profile-aware authentication and role-specific access after the school account details are confirmed.
+- [x] Confirm the no-code Vercel deployment path uses Nitro auto-detection and the same Lovable Cloud values.
+- [ ] Apply the Lovable Cloud environment values in the user's Vercel project and deploy; blocked because this workspace has no Vercel project connection.
