@@ -1,0 +1,484 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { ArrowLeft, FileUp, Printer, RefreshCw, Plus, Trash2, Wand2 } from "lucide-react";
+
+import { AppShell } from "@/components/inventory/app-shell";
+import {
+  documentCss,
+  documentTitles,
+  renderDocument,
+  type DocData,
+  type DocItem,
+  type Person,
+} from "@/components/procurement/documents";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { fetchLedgerExpenses, mapLedgerRows, parseCsv, type LedgerEntry } from "@/lib/ledger";
+import {
+  addDaysIso,
+  defaultProjectName,
+  formatMoney,
+  formatThaiDate,
+  guessJobKind,
+  toIsoDate,
+  type JobKind,
+} from "@/lib/procurement-utils";
+
+export const Route = createFileRoute("/procurement")({
+  head: () => ({ meta: [{ title: "จัดทำเอกสารจัดซื้อจัดจ้าง | โรงเรียนบ้านดอนมูล" }] }),
+  component: ProcurementPage,
+});
+
+type Vendor = DocData["vendor"];
+type Job = {
+  project: string;
+  purpose: string;
+  days: number;
+  docDate: string;
+  inspectDate: string;
+  vatIncluded: boolean;
+  vendor: Vendor;
+  items: DocItem[];
+  inspector: Person;
+  requester: Person;
+  done: boolean;
+};
+type Settings = {
+  school: DocData["school"];
+  officer: Person;
+  head: Person;
+  inspector: Person;
+  requester: Person;
+};
+
+const emptyVendor: Vendor = {
+  name: "", address1: "", address2: "", phone: "", taxId: "",
+  quoteNo: "", quoteDate: "", repName: "", repPos: "", deliveryNoteNo: "",
+};
+
+const defaultSettings: Settings = {
+  school: {
+    name: "โรงเรียนบ้านดอนมูล",
+    area: "ตำบลบ้านปวง อำเภอทุ่งหัวช้าง จังหวัดลำพูน",
+    address1: "164 หมู่ 8 ตำบลบ้านปวง",
+    address2: "อำเภอทุ่งหัวช้าง จังหวัดลำพูน 51160",
+    phone: "083-3201368",
+  },
+  officer: { name: "นางสาวปัทมาภรณ์ ธิปัญจะ", pos: "เจ้าหน้าที่พัสดุ" },
+  head: { name: "นางณัฐวรรณ ชัยนำ", pos: "หัวหน้าเจ้าหน้าที่" },
+  inspector: { name: "", pos: "ครูชำนาญการ" },
+  requester: { name: "", pos: "ครู" },
+};
+
+function usePersistent<T>(key: string, initial: T) {
+  const [value, setValue] = useState<T>(initial);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) setValue(JSON.parse(raw) as T);
+    } catch {
+      /* ใช้ค่าเริ่มต้น */
+    }
+    setReady(true);
+  }, [key]);
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      /* เต็มหรือถูกบล็อก */
+    }
+  }, [key, value, ready]);
+  return [value, setValue] as const;
+}
+
+const kindLabel: Record<JobKind, string> = { buy: "จัดซื้อ", hire: "จัดจ้าง", unknown: "ยังไม่จัดประเภท" };
+
+function Field({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <label className={`block space-y-1 ${className}`}>
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function ProcurementPage() {
+  const [ledger, setLedger] = useState<{ status: "loading" | "ok" | "error"; entries: LedgerEntry[]; source: string; error: string }>({
+    status: "loading", entries: [], source: "", error: "",
+  });
+  const [kinds, setKinds] = usePersistent<Record<string, JobKind>>("bdmss.kinds.v1", {});
+  const [jobs, setJobs] = usePersistent<Record<string, Job>>("bdmss.jobs.v1", {});
+  const [settings, setSettings] = usePersistent<Settings>("bdmss.docsettings.v1", defaultSettings);
+  const [search, setSearch] = useState("");
+  const [kindFilter, setKindFilter] = useState<"all" | JobKind>("all");
+  const [month, setMonth] = useState("all");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [printIdx, setPrintIdx] = useState<number | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function load() {
+    setLedger((s) => ({ ...s, status: "loading", error: "" }));
+    try {
+      const r = await fetchLedgerExpenses();
+      setLedger({ status: "ok", entries: r.entries, source: `ทะเบียนคู่จ่าย (ตาราง ${r.source})`, error: "" });
+    } catch (e) {
+      setLedger({ status: "error", entries: [], source: "", error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  useEffect(() => { void load(); }, []);
+
+  useEffect(() => {
+    const reset = () => setPrintIdx(null);
+    window.addEventListener("afterprint", reset);
+    return () => window.removeEventListener("afterprint", reset);
+  }, []);
+
+  async function importCsv(file: File) {
+    try {
+      const entries = mapLedgerRows(parseCsv(await file.text()));
+      setLedger({ status: "ok", entries, source: `ไฟล์ ${file.name}`, error: "" });
+    } catch (e) {
+      setLedger((s) => ({ ...s, status: "error", error: e instanceof Error ? e.message : String(e) }));
+    }
+  }
+
+  const kindOf = (e: LedgerEntry): JobKind => kinds[e.ref] ?? guessJobKind(e.description);
+  const months = useMemo(
+    () => Array.from(new Set(ledger.entries.map((e) => e.date.slice(0, 7)).filter(Boolean))).sort().reverse(),
+    [ledger.entries],
+  );
+  const rows = ledger.entries.filter((e) => {
+    if (kindFilter !== "all" && kindOf(e) !== kindFilter) return false;
+    if (month !== "all" && !e.date.startsWith(month)) return false;
+    const q = search.trim().toLowerCase();
+    return !q || `${e.ref} ${e.description} ${e.category}`.toLowerCase().includes(q);
+  });
+
+  const entry = ledger.entries.find((e) => e.ref === selected);
+
+  if (entry) {
+    const lastJob = Object.values(jobs).at(-1);
+    const job: Job = jobs[entry.ref] ?? {
+      project: defaultProjectName(entry.description),
+      purpose: "ใช้ในการจัดกิจกรรมตามโครงการ",
+      days: 5,
+      docDate: entry.date || toIsoDate(new Date()),
+      inspectDate: addDaysIso(entry.date || toIsoDate(new Date()), 4),
+      vatIncluded: true,
+      vendor: lastJob ? { ...emptyVendor, ...lastJob.vendor, quoteNo: "", quoteDate: "", deliveryNoteNo: "" } : emptyVendor,
+      items: [{ name: "", qty: 1, unit: "", price: 0 }],
+      inspector: lastJob?.inspector ?? settings.inspector,
+      requester: lastJob?.requester ?? settings.requester,
+      done: false,
+    };
+    const update = (patch: Partial<Job>) => setJobs((all) => ({ ...all, [entry.ref]: { ...job, ...patch } }));
+    return (
+      <AppShell>
+        <style>{documentCss + "@media screen{.doc-zoom{zoom:.8}}"}</style>
+        <Editor
+          entry={entry}
+          kind={kindOf(entry)}
+          job={job}
+          update={update}
+          jobs={jobs}
+          settings={settings}
+          printIdx={printIdx}
+          onPrint={(idx) => {
+            setPrintIdx(idx);
+            setTimeout(() => window.print(), 80);
+          }}
+          onBack={() => setSelected(null)}
+        />
+      </AppShell>
+    );
+  }
+
+  return (
+    <AppShell>
+      <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+        <div>
+          <h1 className="text-2xl font-bold">จัดทำเอกสารจัดซื้อจัดจ้าง</h1>
+          <p className="text-sm text-muted-foreground">
+            ดึงรายการจ่ายจากทะเบียนใบสำคัญคู่จ่าย (อ้างอิงเลข บค) เลือกรายการ กรอกรายการสินค้า แล้วพิมพ์ทั้งชุดได้ทันที
+          </p>
+        </div>
+
+        <Card>
+          <CardContent className="flex flex-wrap items-end gap-3 pt-6">
+            <Field label="ค้นหา (เลข บค / รายการ)" className="min-w-56 flex-1">
+              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="เช่น บค16 หรือ ทัศนศึกษา" />
+            </Field>
+            <Field label="ประเภท">
+              <select className="h-9 rounded-md border bg-background px-2 text-sm" value={kindFilter} onChange={(e) => setKindFilter(e.target.value as "all" | JobKind)}>
+                <option value="all">ทั้งหมด</option>
+                <option value="buy">จัดซื้อ</option>
+                <option value="hire">จัดจ้าง</option>
+                <option value="unknown">ยังไม่จัดประเภท</option>
+              </select>
+            </Field>
+            <Field label="เดือน">
+              <select className="h-9 rounded-md border bg-background px-2 text-sm" value={month} onChange={(e) => setMonth(e.target.value)}>
+                <option value="all">ทั้งหมด</option>
+                {months.map((m) => (
+                  <option key={m} value={m}>{formatThaiDate(`${m}-01`).replace(/^1 /, "")}</option>
+                ))}
+              </select>
+            </Field>
+            <Button variant="outline" onClick={() => void load()}><RefreshCw className="size-4" /> โหลดใหม่</Button>
+            <Button variant="outline" onClick={() => fileRef.current?.click()}><FileUp className="size-4" /> นำเข้า CSV</Button>
+            <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importCsv(f); e.target.value = ""; }} />
+          </CardContent>
+        </Card>
+
+        {ledger.status === "loading" && <p className="text-sm text-muted-foreground">กำลังโหลดข้อมูลจากทะเบียนคู่จ่าย...</p>}
+        {ledger.status === "error" && (
+          <Card className="border-destructive/40">
+            <CardHeader><CardTitle className="text-base">ยังอ่านข้อมูลจากทะเบียนคู่จ่ายไม่ได้</CardTitle></CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              <pre className="whitespace-pre-wrap rounded bg-muted p-3 text-xs">{ledger.error}</pre>
+              <p>
+                ตรวจชื่อตารางใน <code>src/lib/ledger.ts</code> (รายการ LEDGER_TABLES) หรือสิทธิ์อ่าน (RLS) ของตารางนั้น
+                ระหว่างนี้ใช้ปุ่ม “นำเข้า CSV” ที่ export จากทะเบียนคู่จ่ายแทนได้
+              </p>
+            </CardContent>
+          </Card>
+        )}
+        {ledger.status === "ok" && (
+          <p className="text-xs text-muted-foreground">
+            แหล่งข้อมูล: {ledger.source} · เฉพาะรายจ่าย {ledger.entries.length} รายการ · แสดง {rows.length} รายการ
+          </p>
+        )}
+
+        <div className="overflow-x-auto rounded-xl border bg-card">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
+              <tr><th className="p-3">เลข บค</th><th className="p-3">วันที่</th><th className="p-3">รายการ</th><th className="p-3 text-right">จำนวนเงิน</th><th className="p-3">ประเภท</th><th className="p-3" /></tr>
+            </thead>
+            <tbody>
+              {rows.map((e) => {
+                const k = kindOf(e);
+                return (
+                  <tr key={e.ref} className="border-t hover:bg-muted/30">
+                    <td className="p-3"><Badge variant="outline">{e.ref}</Badge></td>
+                    <td className="whitespace-nowrap p-3">{formatThaiDate(e.date)}</td>
+                    <td className="p-3">{e.description}{jobs[e.ref]?.done ? <Badge className="ml-2">ทำเอกสารแล้ว</Badge> : null}</td>
+                    <td className="p-3 text-right tabular-nums">{formatMoney(e.amount)}</td>
+                    <td className="p-3">
+                      <select className="h-8 rounded-md border bg-background px-1 text-xs" value={k} onChange={(ev) => setKinds((all) => ({ ...all, [e.ref]: ev.target.value as JobKind }))}>
+                        <option value="unknown">{kindLabel.unknown}</option>
+                        <option value="buy">{kindLabel.buy}</option>
+                        <option value="hire">{kindLabel.hire}</option>
+                      </select>
+                    </td>
+                    <td className="p-3 text-right">
+                      <Button size="sm" onClick={() => setSelected(e.ref)}>ทำเอกสาร</Button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {rows.length === 0 && ledger.status === "ok" && (
+                <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">ไม่พบรายการ</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <details className="rounded-xl border bg-card p-4">
+          <summary className="cursor-pointer text-sm font-semibold">ตั้งค่าโรงเรียนและผู้ลงนาม (กรอกครั้งเดียว)</summary>
+          <SettingsForm settings={settings} setSettings={setSettings} />
+        </details>
+      </div>
+    </AppShell>
+  );
+}
+
+function SettingsForm({ settings, setSettings }: { settings: Settings; setSettings: (s: Settings) => void }) {
+  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setSettings({ ...settings, [k]: v });
+  const person = (k: "officer" | "head" | "inspector" | "requester", label: string) => (
+    <div className="grid grid-cols-2 gap-2">
+      <Field label={`${label} (ชื่อ)`}><Input value={settings[k].name} onChange={(e) => set(k, { ...settings[k], name: e.target.value })} /></Field>
+      <Field label="ตำแหน่ง"><Input value={settings[k].pos} onChange={(e) => set(k, { ...settings[k], pos: e.target.value })} /></Field>
+    </div>
+  );
+  return (
+    <div className="mt-4 grid gap-3 md:grid-cols-2">
+      <Field label="ชื่อโรงเรียน"><Input value={settings.school.name} onChange={(e) => set("school", { ...settings.school, name: e.target.value })} /></Field>
+      <Field label="ตำบล อำเภอ จังหวัด (ใต้หัวกระดาษ)"><Input value={settings.school.area} onChange={(e) => set("school", { ...settings.school, area: e.target.value })} /></Field>
+      <Field label="ที่อยู่ บรรทัด 1"><Input value={settings.school.address1} onChange={(e) => set("school", { ...settings.school, address1: e.target.value })} /></Field>
+      <Field label="ที่อยู่ บรรทัด 2"><Input value={settings.school.address2} onChange={(e) => set("school", { ...settings.school, address2: e.target.value })} /></Field>
+      <Field label="โทรศัพท์"><Input value={settings.school.phone} onChange={(e) => set("school", { ...settings.school, phone: e.target.value })} /></Field>
+      <div />
+      {person("officer", "เจ้าหน้าที่พัสดุ")}
+      {person("head", "หัวหน้าเจ้าหน้าที่")}
+      {person("inspector", "ผู้ตรวจรับ (ค่าเริ่มต้น)")}
+      {person("requester", "ผู้เบิก (ค่าเริ่มต้น)")}
+    </div>
+  );
+}
+
+function Editor({
+  entry, kind, job, update, jobs, settings, printIdx, onPrint, onBack,
+}: {
+  entry: LedgerEntry;
+  kind: JobKind;
+  job: Job;
+  update: (patch: Partial<Job>) => void;
+  jobs: Record<string, Job>;
+  settings: Settings;
+  printIdx: number | null;
+  onPrint: (idx: number | null) => void;
+  onBack: () => void;
+}) {
+  const catalog = useMemo(() => {
+    const m = new Map<string, { unit: string; price: number }>();
+    Object.values(jobs).forEach((j) => j.items.forEach((i) => i.name && m.set(i.name, { unit: i.unit, price: i.price })));
+    return m;
+  }, [jobs]);
+  const vendors = useMemo(() => {
+    const m = new Map<string, Vendor>();
+    Object.values(jobs).forEach((j) => j.vendor.name && m.set(j.vendor.name, j.vendor));
+    return m;
+  }, [jobs]);
+
+  const total = job.items.reduce((s, i) => s + i.qty * i.price, 0);
+  const diff = Math.round((total - entry.amount) * 100) / 100;
+  const usable = job.items.filter((i) => i.name.trim());
+  const blocked = kind === "hire" ? "แบบฟอร์มจัดจ้างยังไม่พร้อมใช้ (ส่งตัวอย่างฟอร์มจัดจ้างมาเพิ่มได้)" :
+    !job.vendor.name.trim() ? "กรอกชื่อผู้ขายก่อนพิมพ์" :
+    usable.length === 0 ? "กรอกรายการสินค้าอย่างน้อย 1 รายการ" :
+    diff !== 0 ? "ยอดรวมรายการสินค้าต้องเท่ากับยอดในทะเบียนคู่จ่าย" : "";
+
+  const setItem = (i: number, patch: Partial<DocItem>) =>
+    update({ items: job.items.map((it, idx) => (idx === i ? { ...it, ...patch } : it)) });
+  const setVendor = (patch: Partial<Vendor>) => update({ vendor: { ...job.vendor, ...patch } });
+
+  const data: DocData = {
+    ref: entry.ref,
+    project: job.project,
+    purpose: job.purpose,
+    amount: entry.amount,
+    items: usable,
+    days: job.days,
+    docDate: job.docDate,
+    inspectDate: job.inspectDate,
+    dueDate: addDaysIso(job.docDate, job.days),
+    vendor: job.vendor,
+    vatIncluded: job.vatIncluded,
+    officer: settings.officer,
+    head: settings.head,
+    inspector: job.inspector,
+    requester: job.requester,
+    school: settings.school,
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+      <div className="doc-skip flex flex-wrap items-center gap-3">
+        <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" /> กลับรายการ</Button>
+        <Badge variant="outline">{entry.ref}</Badge>
+        <span className="font-semibold">{entry.description}</span>
+        <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
+      </div>
+
+      <div className="doc-skip grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle className="text-base">1) ข้อมูลโครงการ (เติมจากทะเบียนแล้ว)</CardTitle></CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            <Field label="ชื่อโครงการ/กิจกรรม" className="sm:col-span-2"><Input value={job.project} onChange={(e) => update({ project: e.target.value })} /></Field>
+            <Field label="เพื่อ (วัตถุประสงค์)" className="sm:col-span-2"><Input value={job.purpose} onChange={(e) => update({ purpose: e.target.value })} /></Field>
+            <Field label="วันที่ทำเอกสาร"><Input type="date" value={job.docDate} onChange={(e) => update({ docDate: e.target.value })} /></Field>
+            <Field label="วันที่ตรวจรับ/เบิก"><Input type="date" value={job.inspectDate} onChange={(e) => update({ inspectDate: e.target.value })} /></Field>
+            <Field label="ส่งมอบภายใน (วัน)"><Input type="number" min={1} value={job.days} onChange={(e) => update({ days: Number(e.target.value) || 1 })} /></Field>
+            <Field label="ผู้ตรวจรับพัสดุ (ชื่อ)"><Input value={job.inspector.name} onChange={(e) => update({ inspector: { ...job.inspector, name: e.target.value } })} /></Field>
+            <Field label="ตำแหน่งผู้ตรวจรับ"><Input value={job.inspector.pos} onChange={(e) => update({ inspector: { ...job.inspector, pos: e.target.value } })} /></Field>
+            <Field label="ผู้เบิก (ชื่อ)"><Input value={job.requester.name} onChange={(e) => update({ requester: { ...job.requester, name: e.target.value } })} /></Field>
+            <Field label="ตำแหน่งผู้เบิก"><Input value={job.requester.pos} onChange={(e) => update({ requester: { ...job.requester, pos: e.target.value } })} /></Field>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base">2) ผู้ขาย</CardTitle></CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            <Field label="ชื่อผู้ขาย/ร้านค้า" className="sm:col-span-2">
+              <Input list="vendor-list" value={job.vendor.name} onChange={(e) => {
+                const known = vendors.get(e.target.value);
+                setVendor(known ? { ...known, quoteNo: job.vendor.quoteNo, quoteDate: job.vendor.quoteDate, deliveryNoteNo: job.vendor.deliveryNoteNo } : { name: e.target.value });
+              }} />
+              <datalist id="vendor-list">{Array.from(vendors.keys()).map((n) => <option key={n} value={n} />)}</datalist>
+            </Field>
+            <Field label="ที่อยู่ บรรทัด 1"><Input value={job.vendor.address1} onChange={(e) => setVendor({ address1: e.target.value })} /></Field>
+            <Field label="ที่อยู่ บรรทัด 2"><Input value={job.vendor.address2} onChange={(e) => setVendor({ address2: e.target.value })} /></Field>
+            <Field label="โทรศัพท์"><Input value={job.vendor.phone} onChange={(e) => setVendor({ phone: e.target.value })} /></Field>
+            <Field label="เลขประจำตัวผู้เสียภาษี"><Input value={job.vendor.taxId} onChange={(e) => setVendor({ taxId: e.target.value })} /></Field>
+            <Field label="ใบเสนอราคาเลขที่"><Input value={job.vendor.quoteNo} onChange={(e) => setVendor({ quoteNo: e.target.value })} /></Field>
+            <Field label="ลงวันที่ใบเสนอราคา"><Input type="date" value={job.vendor.quoteDate} onChange={(e) => setVendor({ quoteDate: e.target.value })} /></Field>
+            <Field label="ผู้ลงนามฝั่งผู้ขาย"><Input value={job.vendor.repName} onChange={(e) => setVendor({ repName: e.target.value })} /></Field>
+            <Field label="ตำแหน่ง"><Input value={job.vendor.repPos} onChange={(e) => setVendor({ repPos: e.target.value })} /></Field>
+            <Field label="ใบส่งของเลขที่"><Input value={job.vendor.deliveryNoteNo} onChange={(e) => setVendor({ deliveryNoteNo: e.target.value })} /></Field>
+            <label className="flex items-center gap-2 pt-5 text-sm">
+              <input type="checkbox" checked={job.vatIncluded} onChange={(e) => update({ vatIncluded: e.target.checked })} />
+              ราคารวมภาษีมูลค่าเพิ่ม 7%
+            </label>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card className="doc-skip">
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-base">3) รายการสินค้า</CardTitle>
+          <Button variant="outline" size="sm" onClick={() => update({ items: [{ name: `วัสดุ อุปกรณ์ ${job.project}`, qty: 1, unit: "รายการ", price: entry.amount }] })}>
+            <Wand2 className="size-4" /> ใส่เป็น 1 รายการเท่ายอดทะเบียน
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <datalist id="item-list">{Array.from(catalog.keys()).map((n) => <option key={n} value={n} />)}</datalist>
+          <div className="hidden grid-cols-[1fr_5rem_6rem_7rem_7rem_2.5rem] gap-2 text-xs text-muted-foreground md:grid">
+            <span>ชื่อสินค้า</span><span>จำนวน</span><span>หน่วย</span><span>ราคา/หน่วย</span><span className="text-right">รวม</span><span />
+          </div>
+          {job.items.map((it, i) => (
+            <div key={i} className="grid grid-cols-2 gap-2 md:grid-cols-[1fr_5rem_6rem_7rem_7rem_2.5rem]">
+              <Input className="col-span-2 md:col-span-1" list="item-list" placeholder="ชื่อสินค้า" value={it.name} onChange={(e) => {
+                const known = catalog.get(e.target.value);
+                setItem(i, known && it.price === 0 ? { name: e.target.value, unit: known.unit, price: known.price } : { name: e.target.value });
+              }} />
+              <Input type="number" min={0} value={it.qty} onChange={(e) => setItem(i, { qty: Number(e.target.value) })} />
+              <Input placeholder="หน่วย" value={it.unit} onChange={(e) => setItem(i, { unit: e.target.value })} />
+              <Input type="number" min={0} value={it.price} onChange={(e) => setItem(i, { price: Number(e.target.value) })} />
+              <div className="flex items-center justify-end text-sm tabular-nums">{formatMoney(it.qty * it.price)}</div>
+              <Button variant="ghost" size="icon" aria-label="ลบรายการ" onClick={() => update({ items: job.items.filter((_, idx) => idx !== i) })}><Trash2 className="size-4" /></Button>
+            </div>
+          ))}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => update({ items: [...job.items, { name: "", qty: 1, unit: "", price: 0 }] })}><Plus className="size-4" /> เพิ่มรายการ</Button>
+            <p className={`text-sm font-medium ${diff === 0 ? "text-emerald-600" : "text-destructive"}`}>
+              รวม {formatMoney(total)} บาท {diff === 0 ? "· ตรงกับทะเบียนคู่จ่าย" : `· ต่างจากทะเบียน ${formatMoney(diff)} บาท`}
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="doc-skip sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur">
+        <Button size="lg" disabled={Boolean(blocked)} onClick={() => { update({ done: true }); onPrint(null); }}>
+          <Printer className="size-5" /> พิมพ์ทั้งชุด ({documentTitles.length} หน้า)
+        </Button>
+        <select className="h-10 rounded-md border bg-background px-2 text-sm" disabled={Boolean(blocked)} value="" onChange={(e) => e.target.value !== "" && onPrint(Number(e.target.value))}>
+          <option value="">พิมพ์ทีละใบ...</option>
+          {documentTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
+        </select>
+        <span className="text-sm text-muted-foreground">{blocked || "พร้อมพิมพ์ — ตรวจตัวอย่างด้านล่างก่อนได้"}</span>
+      </div>
+
+      <div className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3">
+        <div className="doc-print-area doc-sheet">
+          {documentTitles.map((_, i) => (
+            <div key={i} className={printIdx !== null && printIdx !== i ? "doc-skip" : ""}>{renderDocument(i, data)}</div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
