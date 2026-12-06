@@ -138,7 +138,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
             <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
               <p className="truncate text-sm font-semibold">เจ้าหน้าที่พัสดุ</p>
-              <p className="truncate text-xs text-sidebar-foreground/65">{session.user.email?.replace(/@bdmss\.local$/, "")}</p>
+              <p className="truncate text-xs text-sidebar-foreground/65">{session.user.email?.replace(/@bdmss\.app$/, "")}</p>
             </div>
           </div>
           <Button
