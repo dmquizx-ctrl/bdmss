@@ -1,4 +1,4 @@
-const syntheticEmailDomain = "bdmss.local";
+const syntheticEmailDomain = "bdmss.app";
 
 export function usernameToSyntheticEmail(username: string): string {
   const normalized = username
