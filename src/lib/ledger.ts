@@ -9,6 +9,7 @@ export type LedgerEntry = {
   amount: number;
   category: string;
   group: string;
+  typeText: string; // ค่าในคอลัมน์ประเภท (ถ้ามี) ใช้ช่วยเดาจัดซื้อ/จัดจ้าง
 };
 
 type Row = Record<string, unknown>;
@@ -54,14 +55,24 @@ function toIso(value: unknown): string {
   return "";
 }
 
+/** ข้อมูลคำขอใช้งบเป็นรายจ่ายโดยธรรมชาติ — ตัดทิ้งเฉพาะแถวที่ระบุชัดว่าเป็นรายรับ */
 function isExpense(value: unknown): boolean {
-  const s = String(value ?? "").toLowerCase();
-  if (!s) return true;
-  if (/รับ|income|revenue|credit/.test(s)) return false;
-  return /จ่าย|expense|out|debit|payment/.test(s);
+  return !/รับ|income|revenue/i.test(String(value ?? ""));
 }
 
 /** แปลงแถวดิบ (จากฐานข้อมูลหรือ CSV) เป็นรายการจ่ายที่ระบบพัสดุใช้ — เอาเฉพาะรายจ่าย */
+export type LedgerAnalysis = {
+  entries: LedgerEntry[];
+  rawCount: number;
+  columns: string[];
+  sample: Row | null;
+};
+
+export function analyzeLedgerRows(rows: Row[]): LedgerAnalysis {
+  const entries = mapLedgerRows(rows);
+  return { entries, rawCount: rows.length, columns: rows[0] ? Object.keys(rows[0]) : [], sample: rows[0] ?? null };
+}
+
 export function mapLedgerRows(rows: Row[]): LedgerEntry[] {
   if (!rows.length) return [];
   const keys = Object.keys(rows[0]);
@@ -90,6 +101,7 @@ export function mapLedgerRows(rows: Row[]): LedgerEntry[] {
       amount,
       category: k.category ? String(r[k.category] ?? "").trim() : "",
       group: k.group ? String(r[k.group] ?? "").trim() : "",
+      typeText: k.type ? String(r[k.type] ?? "").trim() : "",
     });
   }
   return out.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
