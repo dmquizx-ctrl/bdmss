@@ -113,6 +113,14 @@ function usePersistent<T>(key: string, initial: T) {
 /** เจ้าหน้าที่การเงิน (ผู้สำรองจ่าย) — ตัวแรกเป็นค่าเริ่มต้น */
 const FINANCE_STAFF = ["ว่าที่ร้อยตรีหญิงอันธิกา ตาเจริญเมือง", "นายฐปนนท์ สีวิจี๋"] as const;
 const CUSTOM_PAYER = "__custom__";
+/** บัญชีธนาคารของโรงเรียน (ตามรายการบัญชีในทะเบียนคู่จ่าย) — ตัวแรกเป็นค่าเริ่มต้นของชุดค่าสาธารณูปโภค */
+const SCHOOL_ACCOUNTS = [
+  { name: "บัญชีโรงเรียนบ้านดอนมูล (เงินอุดหนุนอื่นๆ)", no: "983-4-80284-6" },
+  { name: "บัญชีอาหารกลางวันโรงเรียนบ้านดอนมูล", no: "020009350125" },
+  { name: "บัญชีระดมทรัพยากรเพื่อการศึกษาโรงเรียนบ้านดอนมูล", no: "662-2-07415-1" },
+  { name: "บัญชี กสศ.เพื่อโรงเรียนบ้านดอนมูล", no: "677-5-60236-7" },
+  { name: "บัญชีเงินรายได้สถานศึกษา", no: "983-7-64355-2" },
+].map((a) => ({ ...a, text: `${a.name} เลขที่บัญชี ${a.no}` }));
 
 const kindLabel: Record<JobKind, string> = { buy: "จัดซื้อ", hire: "จัดจ้าง", utility: "ค่าสาธารณูปโภค", unknown: "ยังไม่จัดประเภท" };
 
@@ -180,20 +188,22 @@ function ProcurementPage() {
   if (entry && kindOf(entry) === "utility") {
     const lastUtil = Object.values(utilJobs).at(-1);
     const savedUj = utilJobs[entry.ref];
+    // เลขบัญชีจากทะเบียนคู่จ่าย (ถ้ามีคอลัมน์ธนาคาร/เลขที่บัญชี)
+    const sourceBank = [entry.bank, entry.account ? `เลขที่บัญชี ${entry.account}` : ""].filter(Boolean).join(" ");
     const baseUj: UtilJob = savedUj ?? {
       docDate: entry.date || toIsoDate(new Date()),
       docNo: entry.ref,
       rows: [{ month: thaiShortMonth(entry.date), water: 0, electric: 0, internet: 0, misc: 0 }],
       payerName: lastUtil?.payerName?.trim() || FINANCE_STAFF[0],
-      bank: lastUtil?.bank ?? "",
+      bank: sourceBank || lastUtil?.bank || SCHOOL_ACCOUNTS[0].text,
       budget: lastUtil?.budget ?? 70000,
       previous: 0,
     };
     // งานที่บันทึกไว้แล้วแต่ยังว่าง: ใช้เลข บค จากทะเบียนเป็นเลขหนังสือ และอันธิกาเป็นผู้สำรองจ่ายเริ่มต้น
-    const uj: UtilJob = { ...baseUj, docNo: baseUj.docNo.trim() || entry.ref, payerName: baseUj.payerName === "" ? FINANCE_STAFF[0] : baseUj.payerName };
+    const uj: UtilJob = { ...baseUj, docNo: baseUj.docNo.trim() || entry.ref, payerName: baseUj.payerName === "" ? FINANCE_STAFF[0] : baseUj.payerName, bank: baseUj.bank.trim() ? baseUj.bank : sourceBank || SCHOOL_ACCOUNTS[0].text };
     return (
       <AppShell>
-        <style>{documentCss + "@media screen{.doc-zoom{zoom:.8}}"}</style>
+        <style>{documentCss}</style>
         <UtilityEditor
           entry={entry}
           job={uj}
@@ -223,7 +233,7 @@ function ProcurementPage() {
     const update = (patch: Partial<Job>) => setJobs((all) => ({ ...all, [entry.ref]: { ...job, ...patch } }));
     return (
       <AppShell>
-        <style>{documentCss + "@media screen{.doc-zoom{zoom:.8}}"}</style>
+        <style>{documentCss}</style>
         <Editor
           entry={entry}
           kind={kindOf(entry)}
@@ -401,6 +411,7 @@ function Editor({
 }) {
   const fitRef = useDocFit<HTMLDivElement>();
   const printNow = (idx: number | null) => { if (fitRef.current) printDocs(fitRef.current, idx); };
+  const [zoom, setZoom] = useState(1.25);
   const catalog = useMemo(() => {
     const m = new Map<string, { unit: string; price: number }>();
     Object.values(jobs).forEach((j) => j.items.forEach((i) => i.name && m.set(i.name, { unit: i.unit, price: i.price })));
@@ -541,7 +552,14 @@ function Editor({
         <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
       </div>
 
-      <div className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3">
+      <div className="doc-skip flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-muted-foreground">ขนาดตัวอักษรในพรีวิว</span>
+        {[1, 1.25, 1.5, 1.75].map((z) => (
+          <Button key={z} size="sm" variant={zoom === z ? "default" : "outline"} onClick={() => setZoom(z)}>{Math.round(z * 100)}%</Button>
+        ))}
+      </div>
+
+      <div className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3" style={{ zoom }}>
         <div ref={fitRef} className="doc-print-area doc-sheet">
           {documentTitles.map((_, i) => (
             <div key={i} data-doc={i}>
@@ -569,12 +587,14 @@ function UtilityEditor({
 }) {
   const fitRef = useDocFit<HTMLDivElement>();
   const printNow = (idx: number | null) => { if (fitRef.current) printDocs(fitRef.current, idx); };
+  const [zoom, setZoom] = useState(1.25);
   const total = job.rows.reduce((s, r) => s + r.water + r.electric + r.internet + r.misc, 0);
   const diff = Math.round((total - entry.amount) * 100) / 100;
   const blocked = !job.payerName.trim() ? "กรอกชื่อผู้สำรองจ่ายก่อนพิมพ์" : diff !== 0 ? "ยอดรวมต้องเท่ากับยอดในทะเบียนคู่จ่าย" : "";
   const setRow = (i: number, patch: Partial<UtilRow>) =>
     update({ rows: job.rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)) });
   const num = (v: string) => Number(v) || 0;
+  const isKnownBank = SCHOOL_ACCOUNTS.some((a) => a.text === job.bank);
   const isStaffPayer = (FINANCE_STAFF as readonly string[]).includes(job.payerName);
 
   const data: UtilData = {
@@ -643,7 +663,19 @@ function UtilityEditor({
               <Input className="mt-2" autoFocus placeholder="พิมพ์ชื่อผู้สำรองจ่าย" value={job.payerName.trimStart()} onChange={(e) => update({ payerName: e.target.value || " " })} />
             )}
           </Field>
-          <Field label="ธนาคาร สาขา เลขที่บัญชี"><Input value={job.bank} onChange={(e) => update({ bank: e.target.value })} placeholder="เช่น ธนาคารกรุงไทย สาขา... เลขที่บัญชี ..." /></Field>
+          <Field label="บัญชีธนาคาร / เลขที่บัญชี">
+            <select
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              value={isKnownBank ? job.bank : CUSTOM_PAYER}
+              onChange={(e) => update({ bank: e.target.value === CUSTOM_PAYER ? " " : e.target.value })}
+            >
+              {SCHOOL_ACCOUNTS.map((a) => <option key={a.no} value={a.text}>{a.name} — {a.no}</option>)}
+              <option value={CUSTOM_PAYER}>อื่น ๆ (พิมพ์เอง)</option>
+            </select>
+            {!isKnownBank && (
+              <Input className="mt-2" autoFocus placeholder="เช่น ธนาคารกรุงไทย สาขา... เลขที่บัญชี ..." value={job.bank.trimStart()} onChange={(e) => update({ bank: e.target.value || " " })} />
+            )}
+          </Field>
           <Field label="ได้รับงบประมาณ (บาท)"><Input type="number" min={0} value={job.budget} onChange={(e) => update({ budget: num(e.target.value) })} /></Field>
           <Field label="เบิกครั้งก่อน (ยอดสะสมที่เบิกไปแล้ว บาท)"><Input type="number" min={0} value={job.previous} onChange={(e) => update({ previous: num(e.target.value) })} /></Field>
           <Field label="วันที่ทำเอกสาร"><Input type="date" value={job.docDate} onChange={(e) => update({ docDate: e.target.value })} /></Field>
@@ -665,7 +697,14 @@ function UtilityEditor({
         <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
       </div>
 
-      <div className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3">
+      <div className="doc-skip flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-muted-foreground">ขนาดตัวอักษรในพรีวิว</span>
+        {[1, 1.25, 1.5, 1.75].map((z) => (
+          <Button key={z} size="sm" variant={zoom === z ? "default" : "outline"} onClick={() => setZoom(z)}>{Math.round(z * 100)}%</Button>
+        ))}
+      </div>
+
+      <div className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3" style={{ zoom }}>
         <div ref={fitRef} className="doc-print-area doc-sheet">
           {utilityTitles.map((_, i) => (
             <div key={i} data-doc={i}>
