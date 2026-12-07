@@ -1,4 +1,4 @@
-export type JobKind = "buy" | "hire" | "unknown";
+export type JobKind = "buy" | "hire" | "utility" | "unknown";
 
 const digits = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
 const places = ["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน"];
@@ -75,8 +75,19 @@ export function formatMoney(n: number): string {
 const hireWords = ["จ้าง", "ค่าแรง", "ซ่อม", "ติดตั้ง", "ก่อสร้าง", "ปรับปรุง", "ทาสี", "ต่อเติม", "รื้อ", "ขนส่ง", "เช่า"];
 const buyWords = ["ซื้อ", "วัสดุ", "อุปกรณ์", "ครุภัณฑ์", "หนังสือ", "สื่อ", "เครื่อง", "กระดาษ", "ของที่ระลึก", "ของรางวัล"];
 
+const utilityWords = ["สาธารณูปโภค", "ค่าน้ำ", "ค่าไฟ", "ประปา", "ไฟฟ้า", "อินเทอร์เน็ต", "อินเตอร์เน็ต", "โทรศัพท์"];
+
+const thaiShortMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+
+/** "2026-01-31" -> "ม.ค." */
+export function thaiShortMonth(iso: string): string {
+  const d = parseIsoDate(iso);
+  return d ? thaiShortMonths[d.getMonth()] : "";
+}
+
 /** เดาประเภทจากชื่อรายการ — เจ้าหน้าที่แก้เองได้ */
 export function guessJobKind(description: string): JobKind {
+  if (utilityWords.some((w) => description.includes(w))) return "utility";
   if (hireWords.some((w) => description.includes(w))) return "hire";
   if (buyWords.some((w) => description.includes(w))) return "buy";
   return "unknown";
