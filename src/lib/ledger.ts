@@ -10,6 +10,8 @@ export type LedgerEntry = {
   category: string;
   group: string;
   typeText: string; // ค่าในคอลัมน์ประเภท (ถ้ามี) ใช้ช่วยเดาจัดซื้อ/จัดจ้าง
+  account?: string; // เลขที่บัญชีธนาคาร (ถ้าทะเบียนมีคอลัมน์นี้)
+  bank?: string; // ชื่อธนาคาร (ถ้ามี)
 };
 
 type Row = Record<string, unknown>;
@@ -24,6 +26,8 @@ const candidates = {
   type: ["type", "kind", "direction", "entrytype", "flow", "txtype", "ประเภท"],
   category: ["category", "fund", "budgettype", "หมวด", "หมวดเงิน"],
   group: ["group", "groupname", "department", "workgroup", "งาน", "กลุ่มงาน"],
+  account: ["bankaccountno", "bankaccountnumber", "bankaccount", "accountno", "accountnumber", "เลขที่บัญชี", "เลขบัญชี"],
+  bank: ["bankname", "ธนาคาร"],
 } as const;
 
 function findKey(keys: string[], names: readonly string[]): string | undefined {
@@ -84,6 +88,8 @@ export function mapLedgerRows(rows: Row[]): LedgerEntry[] {
     type: findKey(keys, candidates.type),
     category: findKey(keys, candidates.category),
     group: findKey(keys, candidates.group),
+    account: findKey(keys, candidates.account),
+    bank: findKey(keys, candidates.bank),
   };
   if (!k.ref || !k.amount) {
     throw new Error(`หาคอลัมน์เลข บค หรือจำนวนเงินไม่เจอ (คอลัมน์ที่มี: ${keys.join(", ")})`);
@@ -102,6 +108,8 @@ export function mapLedgerRows(rows: Row[]): LedgerEntry[] {
       category: k.category ? String(r[k.category] ?? "").trim() : "",
       group: k.group ? String(r[k.group] ?? "").trim() : "",
       typeText: k.type ? String(r[k.type] ?? "").trim() : "",
+      ...(k.account ? { account: String(r[k.account] ?? "").trim() } : {}),
+      ...(k.bank ? { bank: String(r[k.bank] ?? "").trim() } : {}),
     });
   }
   return out.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
