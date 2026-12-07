@@ -6,6 +6,7 @@ export type DocItem = { name: string; qty: number; unit: string; price: number }
 export type Person = { name: string; pos: string };
 
 export type DocData = {
+  /** เลขที่ใบสำคัญคู่จ่าย (เลข บค) เช่น คม008/2570 — ใช้เป็น "ที่" ของหนังสือทุกฉบับโดยอัตโนมัติ */
   ref: string;
   project: string;
   purpose: string;
@@ -22,29 +23,71 @@ export type DocData = {
   vatIncluded: boolean;
   officer: Person;
   head: Person;
+  director: Person;
   inspector: Person;
   requester: Person;
   school: { name: string; area: string; address1: string; address2: string; phone: string };
 };
 
+/* ---------- ตัวช่วยจัดข้อความ ---------- */
 const dots = (s: string | number | undefined, fallback = "..........") =>
   s === undefined || s === "" ? fallback : String(s);
 
+/** ตัดคำนำหน้าที่ซ้ำกับถ้อยคำในแบบฟอร์ม เพื่อไม่ให้เกิด "เพื่อเพื่อ..." */
+const stripLead = (s: string, lead: string) => s.trim().replace(new RegExp(`^${lead}\\s*`), "");
+const plan = (project: string) => stripLead(project, "โครงการ");
+const purposeText = (p: string) => stripLead(p, "เพื่อ") || "ดำเนินกิจกรรมของโรงเรียน";
+const person = (p: Person) => dots(p.name, "...................................");
+
+/* ---------- องค์ประกอบพื้นฐานของแบบฟอร์ม ---------- */
 function Page({ children, tight }: { children: ReactNode; tight?: boolean }) {
   return <section className={tight ? "doc-page tight" : "doc-page"}>{children}</section>;
 }
 
-function Memo({ d, subject, to, children }: { d: DocData; subject: string; to: string; children: ReactNode }) {
+/** ช่องเครื่องหมายถูก ☑ / ☐ (วาดด้วย SVG ไม่ขึ้นกับฟอนต์) */
+function Check({ on }: { on?: boolean }) {
+  return (
+    <span className="doc-check" aria-label={on ? "เลือก" : "ไม่เลือก"}>
+      {on ? (
+        <svg viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M1.6 6.6 4.6 10 11.2 1.4" fill="none" stroke="#000" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : null}
+    </span>
+  );
+}
+
+function Opt({ on, children }: { on?: boolean; children: ReactNode }) {
+  return <p className="doc-opt"><Check on={on} />{children}</p>;
+}
+
+/** กรอบความเห็น/คำสั่งอนุมัติ */
+function Approve({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <div className="doc-approve">
+      {title ? <p><b>{title}</b></p> : null}
+      {children}
+    </div>
+  );
+}
+
+/** บันทึกข้อความตามระเบียบสำนักนายกรัฐมนตรีว่าด้วยงานสารบรรณ — ครุฑสูง 1.5 ซม. */
+function Memo({
+  school, no, date, subject, to, children,
+}: { school: string; no: string; date: string; subject: string; to: string; children: ReactNode }) {
   return (
     <Page>
       <div className="doc-memo-head">
-        <img src="/doc-logo.jpg" alt="" className="doc-logo" />
+        <img src="/doc-logo.jpg" alt="ตราครุฑ" className="doc-logo" />
         <h1>บันทึกข้อความ</h1>
       </div>
-      <p><b>ส่วนราชการ</b> {d.school.name}</p>
-      <p><b>ที่</b> ........................... <b>วันที่</b> {formatThaiDate(d.docDate)}</p>
-      <p><b>เรื่อง</b> {subject}</p>
-      <p>เรียน {to}</p>
+      <div className="doc-line"><b>ส่วนราชการ</b><span className="v">{school}</span></div>
+      <div className="doc-line-two">
+        <div className="doc-line"><b>ที่</b><span className="v">{no}</span></div>
+        <div className="doc-line"><b>วันที่</b><span className="v">{formatThaiDate(date)}</span></div>
+      </div>
+      <div className="doc-line"><b>เรื่อง</b><span className="v">{subject}</span></div>
+      <p className="doc-to"><b>เรียน</b> {to}</p>
       {children}
     </Page>
   );
@@ -53,48 +96,70 @@ function Memo({ d, subject, to, children }: { d: DocData; subject: string; to: s
 function Sign({ label, p, date }: { label: string; p: Person; date?: string }) {
   return (
     <div className="doc-sign">
-      <p>ลงชื่อ......................................{label}</p>
-      <p>({p.name})</p>
+      <p className="doc-sign-line">ลงชื่อ<span className="doc-dots" />{label}</p>
+      <p>({p.name || "..................................."})</p>
       {p.pos ? <p>ตำแหน่ง {p.pos}</p> : null}
       {date ? <p>วันที่ {formatThaiDate(date)}</p> : null}
     </div>
   );
 }
 
-const plan = (project: string) => project.replace(/^โครงการ/, "");
+const schoolLine = (s: DocData["school"]) => `${s.name} ${s.area.replace(/^ตำบล\S+\s*/, "")}`.trim();
+
+function MemoOf({ d, subject, to, children }: { d: DocData; subject: string; to: string; children: ReactNode }) {
+  return (
+    <Memo school={schoolLine(d.school)} no={d.ref} date={d.docDate} subject={subject} to={to}>
+      {children}
+    </Memo>
+  );
+}
 
 /* 1. รายงานขอซื้อ */
 function PurchaseRequest({ d }: { d: DocData }) {
   const amt = formatMoney(d.amount);
   const text = thaiBahtText(d.amount);
+  const why = purposeText(d.purpose);
   return (
-    <Memo d={d} subject={`รายงานขอซื้อพัสดุ ${d.project}`} to={`ผู้อำนวยการ${d.school.name}`}>
+    <MemoOf d={d} subject={`รายงานขอซื้อพัสดุ ${d.project}`} to={`ผู้อำนวยการ${d.school.name}`}>
       <p className="indent">
-        ด้วย {d.school.name} มีความประสงค์จะขอซื้อพัสดุ จำนวน {d.items.length} รายการ เพื่อ {d.purpose}
-        {" "}ซึ่งได้รับอนุมัติเงินจากแผนงาน งาน/โครงการ{plan(d.project)} จำนวน {amt} บาท ({text}) รายละเอียดดังแนบ
+        ด้วย{d.school.name}มีความประสงค์จะจัดซื้อพัสดุ จำนวน {d.items.length} รายการ เพื่อ{why}
+        {" "}ซึ่งได้รับอนุมัติเงินจากแผนงาน งาน/โครงการ{plan(d.project)} เป็นเงิน {amt} บาท ({text})
+        รายละเอียดปรากฏตามเอกสารแนบท้ายบันทึกข้อความนี้
       </p>
       <p className="indent">
-        งานพัสดุได้ตรวจสอบแล้วเห็นควรจัดซื้อตามเสนอ และเพื่อให้เป็นไปตามพระราชบัญญัติการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ
-        พ.ศ.2560 ข้อ 56 วรรคหนึ่ง (2) (ข) และระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560
-        ข้อ 22 ข้อ 79 ข้อ 25 (5) และกฎกระทรวงกำหนดวงเงินการจัดซื้อจัดจ้างพัสดุโดยวิธีเฉพาะเจาะจง
+        งานพัสดุได้ตรวจสอบแล้วเห็นว่าสามารถดำเนินการจัดซื้อได้ตามที่เสนอ ทั้งนี้ เป็นไปตามพระราชบัญญัติการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ
+        พ.ศ. 2560 มาตรา 56 วรรคหนึ่ง (2) (ข) และระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560
+        ข้อ 22 ข้อ 25 (5) และข้อ 79 ประกอบกับกฎกระทรวงกำหนดวงเงินการจัดซื้อจัดจ้างพัสดุโดยวิธีเฉพาะเจาะจง
         วงเงินการจัดซื้อจัดจ้างที่ไม่ทำข้อตกลงเป็นหนังสือ และวงเงินการจัดซื้อจัดจ้างในการแต่งตั้งผู้ตรวจรับพัสดุ พ.ศ. 2560
         ข้อ 1 และข้อ 5 จึงขอรายงานขอซื้อ ดังนี้
       </p>
-      <p>1. เหตุผลและความจำเป็นที่ต้องซื้อคือ {d.purpose}</p>
-      <p>2. รายละเอียดของที่จะซื้อคือ (ตามรายละเอียดตามบันทึกที่แนบ)</p>
-      <p>3. ราคากลางของพัสดุที่จะซื้อเป็นเงิน {amt} บาท</p>
-      <p>4. วงเงินที่จะขอซื้อครั้งนี้ {amt} บาท ({text})</p>
-      <p>5. กำหนดเวลาที่ต้องการใช้พัสดุภายใน {d.days} วัน นับถัดจากวันลงนามในสัญญา</p>
-      <p>
-        6. ซื้อโดยวิธีเฉพาะเจาะจง เนื่องจาก การจัดจ้างพัสดุที่มีการผลิต จำหน่าย ก่อสร้าง หรือให้บริการทั่วไปและมีวงเงินในการจัดซื้อจัดจ้างครั้งหนึ่งไม่เกิน
-        500,000 บาท ที่กำหนดในกฎกระทรวง
+      <p className="item">1. เหตุผลและความจำเป็นที่ต้องซื้อ คือ {why}</p>
+      <p className="item">2. รายละเอียดของพัสดุที่จะซื้อ ปรากฏตามเอกสารแนบท้ายบันทึกข้อความนี้</p>
+      <p className="item">3. ราคากลางของพัสดุที่จะซื้อ เป็นเงิน {amt} บาท</p>
+      <p className="item">4. วงเงินที่จะขอซื้อครั้งนี้ เป็นเงิน {amt} บาท ({text})</p>
+      <p className="item">5. กำหนดเวลาที่ต้องการใช้พัสดุ ภายใน {d.days} วัน นับถัดจากวันที่ลงนามในใบสั่งซื้อ</p>
+      <p className="item">
+        6. วิธีที่จะซื้อ ซื้อโดยวิธีเฉพาะเจาะจง เนื่องจากเป็นการจัดซื้อพัสดุที่มีการผลิต จำหน่าย หรือให้บริการทั่วไป
+        และมีวงเงินในการจัดซื้อครั้งหนึ่งไม่เกิน 500,000 บาท ตามที่กำหนดในกฎกระทรวง
       </p>
-      <p>7. หลักเกณฑ์การพิจารณาคัดเลือกข้อเสนอ โดยใช้เกณฑ์ราคา</p>
-      <p>8. ข้อเสนออื่น ๆ เห็นควรแต่งตั้งผู้ตรวจรับพัสดุ ตามเสนอ</p>
-      <p className="center"><b>จึงเรียนมาเพื่อโปรดพิจารณา</b></p>
-      <p>1. เห็นชอบในรายงานขอซื้อดังกล่าวข้างต้น</p>
-      <p>2. อนุมัติให้แต่งตั้ง {d.inspector.name} ตำแหน่ง {d.inspector.pos} เป็นผู้ตรวจรับพัสดุ</p>
-    </Memo>
+      <p className="item">7. หลักเกณฑ์การพิจารณาคัดเลือกข้อเสนอ โดยใช้เกณฑ์ราคา</p>
+      <p className="item">
+        8. ข้อเสนออื่น ๆ เห็นควรแต่งตั้ง {person(d.inspector)} ตำแหน่ง {dots(d.inspector.pos, "...............")} เป็นผู้ตรวจรับพัสดุ
+      </p>
+      <p className="indent">จึงเรียนมาเพื่อโปรดพิจารณา หากเห็นชอบโปรดดำเนินการ ดังนี้</p>
+      <Opt on>เห็นชอบในรายงานขอซื้อดังกล่าวข้างต้น</Opt>
+      <Opt on>อนุมัติแต่งตั้งผู้ตรวจรับพัสดุตามที่เสนอในข้อ 8</Opt>
+      <Sign label="เจ้าหน้าที่" p={{ name: d.officer.name, pos: "" }} date={d.docDate} />
+      <Approve title="ความเห็นหัวหน้าเจ้าหน้าที่">
+        <Opt on>ตรวจสอบแล้ว เห็นควรดำเนินการตามเสนอ</Opt>
+        <Sign label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.docDate} />
+      </Approve>
+      <Approve title="คำสั่งผู้อำนวยการ">
+        <Opt on>เห็นชอบและอนุมัติ</Opt>
+        <Opt>ไม่อนุมัติ เนื่องจาก ..............................................</Opt>
+        <Sign label="" p={d.director} />
+      </Approve>
+    </MemoOf>
   );
 }
 
@@ -104,7 +169,7 @@ function Attachment({ d, withSign }: { d: DocData; withSign: boolean }) {
   const total = d.items.reduce((s, i) => s + i.qty * i.price, 0);
   return (
     <Page>
-      <p className="center"><b>รายละเอียดแนบท้ายบันทึกข้อความ ที่ ............ ลงวันที่ {formatThaiDate(d.docDate)}</b></p>
+      <p className="center"><b>รายละเอียดแนบท้ายบันทึกข้อความ ที่ {d.ref} ลงวันที่ {formatThaiDate(d.docDate)}</b></p>
       <p className="center"><b>งานจัดซื้อพัสดุ จำนวน {d.items.length} รายการ</b></p>
       <p className="center"><b>{d.school.name} {d.school.area}</b></p>
       <table className="doc-table">
@@ -113,7 +178,10 @@ function Attachment({ d, withSign }: { d: DocData; withSign: boolean }) {
             <th rowSpan={2} style={{ width: "9%" }}>ลำดับที่</th>
             <th rowSpan={2}>รายละเอียดของพัสดุที่จะซื้อ</th>
             <th rowSpan={2} style={{ width: "13%" }}>จำนวนหน่วย</th>
-            <th rowSpan={2} style={{ width: "22%" }}>☐ ราคามาตรฐาน<br />☑ ราคาที่ได้มาจากการสืบจากท้องตลาด (หน่วยละ)</th>
+            <th rowSpan={2} style={{ width: "24%" }}>
+              <span className="doc-th-opt"><Check />ราคามาตรฐาน</span>
+              <span className="doc-th-opt"><Check on />ราคาที่ได้มาจากการสืบจากท้องตลาด (หน่วยละ)</span>
+            </th>
             <th colSpan={2}>จำนวนและวงเงินที่ขอซื้อครั้งนี้</th>
           </tr>
           <tr>
@@ -156,24 +224,32 @@ function Result({ d }: { d: DocData }) {
   const amt = formatMoney(d.amount);
   const text = thaiBahtText(d.amount);
   return (
-    <Memo d={d} subject="รายงานผลการพิจารณาและขออนุมัติสั่งซื้อ" to={`หัวหน้าเจ้าหน้าที่พัสดุ ${d.school.name}`}>
+    <MemoOf d={d} subject="รายงานผลการพิจารณาและขออนุมัติสั่งซื้อ" to={`ผู้อำนวยการ${d.school.name}`}>
       <p className="indent">
-        ตามที่ผู้อำนวยการ{d.school.name} เห็นชอบรายงานขอซื้อ วัสดุอุปกรณ์ใน{d.project} จำนวน {amt} บาท ({text})
-        ตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 ข้อ 24 รายละเอียดดังแนบ
+        ตามที่ผู้อำนวยการ{d.school.name}ได้เห็นชอบรายงานขอซื้อวัสดุอุปกรณ์ใน{d.project} เป็นเงิน {amt} บาท ({text})
+        ตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 ข้อ 24 รายละเอียดปรากฏตามเอกสารแนบ นั้น
       </p>
       <p className="indent">
-        ในการนี้เจ้าหน้าที่ได้เจรจาตกลงราคากับ {d.vendor.name} ซึ่งมีอาชีพขายแล้ว ปรากฏว่าเสนอราคาเป็นเงิน {amt} บาท ({text}) ดังนั้น
-        เพื่อให้เป็นไปตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 ข้อ 79
-        จึงเห็นควรจัดซื้อจากผู้เสนอราคารายดังกล่าว
+        เจ้าหน้าที่ได้เจรจาต่อรองราคากับ {dots(d.vendor.name)} ซึ่งประกอบอาชีพจำหน่ายพัสดุดังกล่าวโดยตรง ปรากฏว่าผู้ขายเสนอราคาเป็นเงิน {amt} บาท ({text})
+        จึงเห็นควรจัดซื้อจากผู้เสนอราคารายดังกล่าว ทั้งนี้ เป็นไปตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 ข้อ 79
       </p>
-      <p className="indent">จึงเรียนมาเพื่อโปรดทราบ และพิจารณา</p>
-      <p>1. อนุมัติให้สั่งซื้อจาก {d.vendor.name} เป็นผู้ขายทำการจำหน่ายสินค้าในวงเงิน {amt} บาท ({text}) กำหนดเวลาการส่งมอบ {d.days} วัน</p>
-      <p>2. ลงนามในสัญญา/ใบสั่งซื้อ/ใบสั่งจ้าง ดังแนบ</p>
+      <p className="indent">จึงเรียนมาเพื่อโปรดทราบและพิจารณา หากเห็นชอบโปรดดำเนินการ ดังนี้</p>
+      <Opt on>
+        อนุมัติให้สั่งซื้อจาก {dots(d.vendor.name)} ในวงเงิน {amt} บาท ({text}) กำหนดส่งมอบภายใน {d.days} วัน
+      </Opt>
+      <Opt on>ลงนามในใบสั่งซื้อ ดังเอกสารแนบ</Opt>
       <Sign label="เจ้าหน้าที่" p={{ name: d.officer.name, pos: "" }} date={d.docDate} />
-      <p>- อนุมัติ</p>
-      <p>- ลงนามแล้ว</p>
-      <Sign label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} />
-    </Memo>
+      <Approve title="ความเห็นหัวหน้าเจ้าหน้าที่">
+        <Opt on>ตรวจสอบแล้ว เห็นควรอนุมัติตามเสนอ</Opt>
+        <Sign label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.docDate} />
+      </Approve>
+      <Approve title="คำสั่งผู้อำนวยการ">
+        <Opt on>อนุมัติ</Opt>
+        <Opt on>ลงนามแล้ว</Opt>
+        <Opt>ไม่อนุมัติ เนื่องจาก ..............................................</Opt>
+        <Sign label="" p={d.director} />
+      </Approve>
+    </MemoOf>
   );
 }
 
@@ -185,7 +261,7 @@ function PurchaseOrder({ d }: { d: DocData }) {
   return (
     <Page tight>
       <div className="doc-memo-head">
-        <img src="/doc-logo.jpg" alt="" className="doc-logo" />
+        <img src="/doc-logo.jpg" alt="ตราครุฑ" className="doc-logo" />
         <h1>ใบสั่งซื้อ</h1>
       </div>
       <div className="doc-two">
@@ -200,7 +276,7 @@ function PurchaseOrder({ d }: { d: DocData }) {
           <p>ธนาคาร .....................</p>
         </div>
         <div>
-          <p>ใบสั่งซื้อ เลขที่ ............./...............</p>
+          <p>ใบสั่งซื้อ เลขที่ {d.ref}</p>
           <p>วันที่ {formatThaiDate(d.docDate)}</p>
           <p>{d.school.name}</p>
           <p>ที่อยู่ {d.school.address1}</p>
@@ -209,8 +285,8 @@ function PurchaseOrder({ d }: { d: DocData }) {
         </div>
       </div>
       <p className="indent">
-        ตามที่ {d.vendor.name} ได้เสนอราคา ตามใบเสนอราคาเลขที่ {dots(d.vendor.quoteNo)} ลงวันที่ {formatThaiDate(d.vendor.quoteDate) || ".........."}
-        {" "}ไว้ต่อ{d.school.name} ซึ่งได้รับราคาและตกลงซื้อ ตามรายการดังต่อไปนี้ การสั่งซื้อ อยู่ภายใต้เงื่อนไขต่อไปนี้
+        ตามที่ {d.vendor.name} ได้เสนอราคาตามใบเสนอราคาเลขที่ {dots(d.vendor.quoteNo)} ลงวันที่ {formatThaiDate(d.vendor.quoteDate) || ".........."}
+        {" "}ไว้ต่อ{d.school.name} และ{d.school.name}ได้ตกลงซื้อตามรายการดังต่อไปนี้ โดยการสั่งซื้อนี้อยู่ภายใต้เงื่อนไขดังต่อไปนี้
       </p>
       <table className="doc-table">
         <thead>
@@ -233,10 +309,10 @@ function PurchaseOrder({ d }: { d: DocData }) {
       <p>3. สถานที่ส่งมอบ ณ {d.school.name}</p>
       <p>4. ระยะเวลารับประกัน .....................</p>
       <p>5. สงวนสิทธิ์ค่าปรับกรณีส่งมอบเกินกำหนด โดยคิดค่าปรับเป็นรายวันในอัตราร้อยละ 0.20 ของราคาสิ่งของที่ยังไม่ได้รับมอบ</p>
-      <p>โรงเรียนสงวนสิทธิ์ที่จะไม่รับมอบถ้าปรากฏว่าสินค้านั้นมีลักษณะไม่ตรงตามรายการที่ระบุไว้ในใบสั่งซื้อ</p>
+      <p>6. {d.school.name}สงวนสิทธิ์ที่จะไม่รับมอบ หากปรากฏว่าสินค้ามีลักษณะไม่ตรงตามรายการที่ระบุไว้ในใบสั่งซื้อ</p>
       <div className="doc-sign-row">
-        <Sign label="ผู้สั่งซื้อ" p={{ name: d.officer.name, pos: "เจ้าหน้าที่พัสดุ" }} date={d.docDate} />
-        <Sign label="ผู้ขาย" p={{ name: d.vendor.repName || "...................", pos: d.vendor.repPos }} date={d.docDate} />
+        <Sign label="ผู้สั่งซื้อ" p={d.director} date={d.docDate} />
+        <Sign label="ผู้รับใบสั่งซื้อ" p={{ name: d.vendor.repName || "...................", pos: d.vendor.repPos }} date={d.docDate} />
       </div>
     </Page>
   );
@@ -251,30 +327,40 @@ function Inspection({ d }: { d: DocData }) {
     <Page>
       <h1 className="center">ใบตรวจรับพัสดุ</h1>
       <p className="center">ตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 ข้อ 175</p>
+      <p className="right">เลขที่ {d.ref}</p>
       <p className="right">เขียนที่ {d.school.name}</p>
       <p className="right">วันที่ {formatThaiDate(d.inspectDate)}</p>
       <p className="indent">
-        ตามที่{d.school.name} ได้จัดซื้อ {what} จาก {d.vendor.name} ตามสัญญา / ใบสั่ง เลขที่ ............. /............
+        ตามที่{d.school.name}ได้จัดซื้อ{what} จาก {d.vendor.name} ตามใบสั่งซื้อเลขที่ {d.ref}
         {" "}ลงวันที่ {formatThaiDate(d.docDate)} ครบกำหนดส่งมอบวันที่ {formatThaiDate(d.dueDate)}
       </p>
       <p className="indent">
-        บัดนี้ผู้ขายได้จัดส่ง {what} ตามหนังสือส่งมอบของผู้ขายเลขที่ {dots(d.vendor.deliveryNoteNo)} ลงวันที่ {formatThaiDate(d.inspectDate)}
+        บัดนี้ ผู้ขายได้ส่งมอบ{what} ตามหนังสือส่งมอบของผู้ขายเลขที่ {dots(d.vendor.deliveryNoteNo)} ลงวันที่ {formatThaiDate(d.inspectDate)}
       </p>
-      <p className="indent">การซื้อรายนี้ได้สั่งแก้ไขเปลี่ยนแปลงคือ ..........-..........</p>
+      <p className="indent">การซื้อรายนี้ไม่มีการสั่งแก้ไขเปลี่ยนแปลง</p>
       <p className="indent">
-        คณะกรรมการตรวจรับพัสดุได้ตรวจรับงานเมื่อวันที่ {formatThaiDate(d.inspectDate)} แล้วปรากฏว่างานเสร็จเรียบร้อยถูกต้องตาม สัญญา / ใบสั่งซื้อ
-        ทุกประการ เมื่อวันที่ {formatThaiDate(d.inspectDate)} โดยส่งมอบเกินกำหนด จำนวน ..-.. วัน คิดค่าปรับในอัตรา ..-.. รวมเป็นเงินทั้งสิ้น ..-.. บาท
-        จึงออกหนังสือสำคัญฉบับนี้ให้ไว้ วันที่ {formatThaiDate(d.inspectDate)} ผู้ขายควรได้รับเงินเป็น จำนวน {amt} บาท ({text}) ตาม สัญญา / ใบสั่งซื้อ เลขที่ ............/............
+        ผู้ตรวจรับพัสดุได้ตรวจรับพัสดุเมื่อวันที่ {formatThaiDate(d.inspectDate)} แล้ว ปรากฏว่าถูกต้องครบถ้วนตามใบสั่งซื้อทุกประการ
+        {" "}โดยไม่มีการส่งมอบเกินกำหนด จึงไม่มีค่าปรับ (ค่าปรับ - บาท) ผู้ขายจึงควรได้รับเงินเป็นจำนวน {amt} บาท ({text}) ตามใบสั่งซื้อเลขที่ {d.ref}
+        {" "}จึงออกหนังสือสำคัญฉบับนี้ไว้ ณ วันที่ {formatThaiDate(d.inspectDate)}
       </p>
       <p className="indent">
-        จึงขอเสนอรายงานต่อผู้อำนวยการ{d.school.name} เพื่อโปรดทราบ ตามนัยข้อ 175 (4) แห่งระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและบริหารพัสดุภาครัฐ พ.ศ.2560
+        จึงขอเสนอรายงานต่อผู้อำนวยการ{d.school.name} เพื่อโปรดทราบ ตามข้อ 175 (4) แห่งระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560
       </p>
-      <Sign label="ผู้ตรวจรับพัสดุ" p={{ name: d.inspector.name, pos: "" }} />
-      <p>เรียน ผู้อำนวยการ{d.school.name}</p>
+      <Sign label="ผู้ตรวจรับพัสดุ" p={d.inspector} date={d.inspectDate} />
+      <p className="doc-to"><b>เรียน</b> ผู้อำนวยการ{d.school.name}</p>
       <p className="indent">
-        ผู้ตรวจรับพัสดุได้ตรวจรับพัสดุถูกต้อง และได้รับมอบงาน ดังกล่าวแล้ว ซึ่งจะต้องจ่ายเงินให้แก่ ผู้ขาย เป็นจำนวนเงิน {amt} บาท ({text})
-        บวกภาษีมูลค่าเพิ่ม - บาท มูลค่าสินค้า - บาท หักภาษี ณ ที่จ่าย - บาท คงเหลือจ่ายจริง - บาท
+        เจ้าหน้าที่พัสดุได้ตรวจสอบแล้วเห็นว่า ผู้ตรวจรับพัสดุได้ตรวจรับพัสดุถูกต้องและรับมอบงานดังกล่าวแล้ว จึงเห็นควรจ่ายเงินให้แก่ผู้ขาย
+        เป็นจำนวนเงิน {amt} บาท ({text}) ทั้งนี้ ภาษีมูลค่าเพิ่ม - บาท มูลค่าสินค้า - บาท หักภาษี ณ ที่จ่าย - บาท คงเหลือจ่ายจริง - บาท
       </p>
+      <div className="doc-sign-row">
+        <Sign label="เจ้าหน้าที่" p={{ name: d.officer.name, pos: "" }} date={d.inspectDate} />
+        <Sign label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.inspectDate} />
+      </div>
+      <Approve title="คำสั่งผู้อำนวยการ">
+        <Opt on>ทราบการตรวจรับพัสดุ</Opt>
+        <Opt on>อนุมัติให้จ่ายเงินได้</Opt>
+        <Sign label="" p={d.director} date={d.inspectDate} />
+      </Approve>
     </Page>
   );
 }
@@ -285,10 +371,10 @@ function Requisition({ d }: { d: DocData }) {
   return (
     <Page>
       <h1 className="center">ใบเบิกพัสดุ</h1>
-      <p className="right">เลขที่ .................</p>
+      <p className="right">เลขที่ {d.ref}</p>
       <p className="right">{d.school.name}</p>
       <p className="right">วันที่ {formatThaiDate(d.inspectDate)}</p>
-      <p className="indent">ข้าพเจ้าขอเบิกสิ่งของตามรายการต่อไปนี้ เพื่อ {d.purpose}</p>
+      <p className="indent">ข้าพเจ้าขอเบิกพัสดุตามรายการต่อไปนี้ เพื่อ{purposeText(d.purpose)}</p>
       <table className="doc-table">
         <thead><tr><th style={{ width: "10%" }}>ลำดับที่</th><th>รายการ</th><th style={{ width: "20%" }}>จำนวน</th><th style={{ width: "20%" }}>หมายเหตุ</th></tr></thead>
         <tbody>
@@ -304,21 +390,29 @@ function Requisition({ d }: { d: DocData }) {
         <Sign label="ผู้จ่าย" p={{ name: d.officer.name, pos: "เจ้าหน้าที่" }} date={d.inspectDate} />
         <Sign label="ผู้เบิก" p={d.requester} date={d.inspectDate} />
       </div>
-      <p className="center">ได้รับของครบถ้วนถูกต้องแล้ว อนุญาตให้เบิกได้</p>
       <div className="doc-sign-row">
-        <Sign label="ผู้รับของ" p={d.inspector} date={d.inspectDate} />
-        <Sign label="ผู้สั่งจ่าย" p={d.head} date={d.inspectDate} />
+        <div>
+          <Opt on>ได้รับพัสดุครบถ้วนถูกต้องแล้ว</Opt>
+          <Sign label="ผู้รับพัสดุ" p={d.inspector} date={d.inspectDate} />
+        </div>
+        <div>
+          <Opt on>อนุญาตให้เบิกได้</Opt>
+          <Opt>ไม่อนุญาต</Opt>
+          <Sign label="ผู้อนุญาต" p={d.head} date={d.inspectDate} />
+        </div>
       </div>
     </Page>
   );
 }
 
-
 /* ================= ชุดเอกสารค่าสาธารณูปโภค (3 หน้า) ================= */
 export type UtilRow = { month: string; water: number; electric: number; internet: number; misc: number };
 
 export type UtilData = {
+  /** เลข บค ของรายการ — ใช้เป็น "ที่" อัตโนมัติ */
+  ref: string;
   docDate: string;
+  /** เลขหนังสือที่พิมพ์เอง (ถ้าเว้นว่างจะใช้เลข บค) */
   docNo: string;
   amount: number;
   rows: UtilRow[];
@@ -334,37 +428,44 @@ export type UtilData = {
 const district = "สำนักงานเขตพื้นที่การศึกษาประถมศึกษาลำพูนเขต 2";
 const money = (n: number) => (n ? formatMoney(n) : "");
 const rowTotal = (r: UtilRow) => r.water + r.electric + r.internet + r.misc;
+const utilNo = (u: UtilData) => u.docNo.trim() || u.ref;
+const monthsText = (rows: UtilRow[]) => {
+  const m = rows.map((r) => r.month.trim()).filter(Boolean);
+  if (m.length === 0) return "";
+  if (m.length === 1) return `ประจำเดือน ${m[0]}`;
+  return `ประจำเดือน ${m.slice(0, -1).join(" ")} และ ${m[m.length - 1]}`;
+};
 
 function UtilRequestMemo({ u }: { u: UtilData }) {
   const amt = formatMoney(u.amount);
   const remaining = u.budget - u.previous - u.amount;
-  const year = (parseIsoDate(u.docDate)?.getFullYear() ?? 0) + 543;
-  const where = u.school.area.replace(/^ตำบล\S+\s*/, "");
   return (
-    <Page>
-      <div className="doc-memo-head">
-        <img src="/doc-logo.jpg" alt="" className="doc-logo" />
-        <h1>บันทึกข้อความ</h1>
-      </div>
-      <p><b>ส่วนราชการ</b> {u.school.name} {where}</p>
-      <p><b>ที่</b> {u.docNo || "........"} / {year} <b>วันที่</b> {formatThaiDate(u.docDate)}</p>
-      <p><b>เรื่อง</b> ขออนุมัติเบิกค่าสาธารณูปโภค</p>
-      <p>เรียน ผู้อำนวยการ{u.school.name}</p>
-      <p>สิ่งที่ส่งมาด้วย 1.หลักฐานขอเบิก จำนวน 2 ฉบับ</p>
-      <p className="indent">ด้วยทาง{u.school.name}ได้ส่งเอกสารและหลักฐานเพื่อขอเบิกเงินค่าสาธารณูปโภค</p>
-      <p>แผนงาน การจัดการศึกษาขั้นพื้นฐาน งานโครงการ.......................................................</p>
-      <p>หมวด เงินอุดหนุน รายการ ค่าสาธารณูปโภค</p>
-      <p>งบค่าใช้จ่ายรายหัวนักเรียน ได้รับงบประมาณ {formatMoney(u.budget)} บาท</p>
-      <p>อนุมัติเงินประจำงวด............................ บาท เบิกครั้งก่อน {formatMoney(u.previous)} บาท</p>
-      <p>เบิกครั้งนี้ {amt} บาท ({thaiBahtText(u.amount)}) คงเหลือ {formatMoney(remaining)} บาท</p>
-      <p className="indent">ได้ตรวจสอบถูกต้องและได้ปฏิบัติตามระเบียบสำนักนายกรัฐมนตรีว่าด้วยการพัสดุ พ.ศ. 2560 และแก้ไขเพิ่มเติม</p>
+    <Memo
+      school={schoolLine({ ...u.school })}
+      no={utilNo(u)}
+      date={u.docDate}
+      subject="ขออนุมัติเบิกจ่ายเงินค่าสาธารณูปโภค"
+      to={`ผู้อำนวยการ${u.school.name}`}
+    >
+      <p className="doc-enc"><b>สิ่งที่ส่งมาด้วย</b> หลักฐานการขอเบิก จำนวน 2 ฉบับ</p>
+      <p className="indent">
+        ด้วย{u.school.name}ได้จัดส่งเอกสารและหลักฐานเพื่อขอเบิกเงินค่าสาธารณูปโภค {monthsText(u.rows)} โดยมีรายละเอียดทางการเงิน ดังนี้
+      </p>
+      <p className="item nj">แผนงาน การจัดการศึกษาขั้นพื้นฐาน งาน/โครงการ ..................</p>
+      <p className="item nj">หมวด เงินอุดหนุน รายการ ค่าสาธารณูปโภค (งบค่าใช้จ่ายรายหัวนักเรียน)</p>
+      <p className="item nj">ได้รับจัดสรรงบประมาณ {formatMoney(u.budget)} บาท อนุมัติเงินประจำงวด ............................ บาท</p>
+      <p className="item nj">เบิกครั้งก่อน {formatMoney(u.previous)} บาท เบิกครั้งนี้ {amt} บาท ({thaiBahtText(u.amount)}) คงเหลือ {formatMoney(remaining)} บาท</p>
+      <p className="indent">
+        ทั้งนี้ ได้ตรวจสอบแล้วว่าถูกต้อง และเป็นไปตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 และที่แก้ไขเพิ่มเติม
+      </p>
       <p className="indent">จึงเรียนมาเพื่อโปรดทราบและพิจารณาดำเนินการ</p>
-      <Sign label="" p={u.finance} />
-      <p>ความเห็นของผู้บังคับบัญชา.............................................................................................</p>
-      <p>.....................................................................................................................................</p>
-      <p>.....................................................................................................................................</p>
-      <Sign label="" p={{ name: u.director.name, pos: u.director.pos }} />
-    </Page>
+      <Sign label="เจ้าหน้าที่การเงิน" p={u.finance} date={u.docDate} />
+      <Approve title="ความเห็นของผู้อำนวยการ">
+        <Opt on>อนุมัติให้เบิกจ่ายตามเสนอ</Opt>
+        <Opt>ไม่อนุมัติ เนื่องจาก ..............................................</Opt>
+        <Sign label="" p={u.director} />
+      </Approve>
+    </Memo>
   );
 }
 
@@ -379,7 +480,7 @@ function UtilEvidence({ u }: { u: UtilData }) {
         <thead>
           <tr>
             <th style={{ width: "5%" }}>ที่</th><th>โรงเรียน</th><th style={{ width: "7%" }}>เดือน</th>
-            <th>ค่าน้ำประปา</th><th>ค่าไฟฟ้า</th><th>ค่าอินเตอร์เน็ต</th><th>ค่าใช้จ่ายเบ็ดเตล็ด</th>
+            <th>ค่าน้ำประปา</th><th>ค่าไฟฟ้า</th><th>ค่าอินเทอร์เน็ต</th><th>ค่าใช้จ่ายเบ็ดเตล็ด</th>
             <th>รวม</th><th>ผู้สำรองจ่าย</th><th>เลขที่บัญชี</th>
           </tr>
         </thead>
@@ -401,7 +502,7 @@ function UtilEvidence({ u }: { u: UtilData }) {
           </tr>
         </tbody>
       </table>
-      <div className="doc-sign-row"><div /><Sign label="ผู้ขอเบิก" p={u.finance} /></div>
+      <div className="doc-sign-row"><div /><Sign label="ผู้ขอเบิก" p={{ name: u.payerName, pos: "" }} /></div>
     </Page>
   );
 }
@@ -410,24 +511,28 @@ function UtilApproval({ u }: { u: UtilData }) {
   const amt = formatMoney(u.amount);
   return (
     <Page>
+      <p className="center"><b>ใบขออนุมัติเบิกเงินค่าสาธารณูปโภค</b></p>
+      <p className="right">เลขที่ {utilNo(u)}</p>
+      <p className="right">วันที่ {formatThaiDate(u.docDate)}</p>
       <p className="indent">
-        ข้าพเจ้าขออนุมัติเบิกเงินค่าสาธารณูปโภค เป็นเงิน {amt} บาท ({thaiBahtText(u.amount)}) เนื่องจากข้าพเจ้าได้สำรองเงินส่วนตัวจ่ายไปก่อนแล้ว
+        ข้าพเจ้า {dots(u.payerName, "...................................")} ขออนุมัติเบิกเงินค่าสาธารณูปโภค เป็นเงิน {amt} บาท ({thaiBahtText(u.amount)})
+        เนื่องจากข้าพเจ้าได้สำรองจ่ายเงินส่วนตัวไปก่อนแล้ว
       </p>
       <p className="indent">จึงเรียนมาเพื่อโปรดอนุมัติ</p>
-      <Sign label="ผู้ขอเบิก" p={u.finance} />
+      <Sign label="ผู้ขอเบิก" p={{ name: u.payerName, pos: "" }} date={u.docDate} />
       <table className="doc-table">
         <tbody>
           <tr>
             <td style={{ width: "50%" }}>
               <p><b>ความเห็นเจ้าหน้าที่การเงิน</b></p>
-              <p>เห็นควรอนุมัติให้จ่ายเงินจาก</p>
-              <p>รายการค่าสาธารณูปโภคเป็น {amt} บาท</p>
+              <Opt on>เห็นควรอนุมัติให้จ่ายเงินจากรายการค่าสาธารณูปโภค เป็นเงิน {amt} บาท</Opt>
+              <Opt>ไม่เห็นควร เนื่องจาก .....................</Opt>
               <Sign label="เจ้าหน้าที่การเงิน" p={u.finance} />
             </td>
             <td>
               <p><b>ความเห็นผู้บริหารสถานศึกษา</b></p>
-              <p>- อนุมัติให้จ่ายเงินได้</p>
-              <br />
+              <Opt on>อนุมัติให้จ่ายเงินได้</Opt>
+              <Opt>ไม่อนุมัติ เนื่องจาก .....................</Opt>
               <Sign label="" p={u.director} />
             </td>
           </tr>
@@ -467,27 +572,55 @@ export function renderDocument(index: number, d: DocData) {
   }
 }
 
+/*
+ * มาตรฐานหน้ากระดาษตามระเบียบสำนักนายกรัฐมนตรีว่าด้วยงานสารบรรณ
+ *  - A4, ขอบซ้าย 3 ซม. ขวา 2 ซม. บน 1.5 ซม. ล่าง 2 ซม.
+ *  - ตราครุฑสูง 1.5 ซม. คำว่า "บันทึกข้อความ" ตัวหนา 26pt
+ *  - ย่อหน้าเยื้อง 2.5 ซม. ตัวอักษร Sarabun (14pt ของ Sarabun ≈ ขนาดสายตาเท่า TH SarabunPSK 16pt)
+ */
 export const documentCss = `
-@import url("https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap");
-.doc-sheet{font-family:"Sarabun","TH Sarabun New",sans-serif;font-size:12pt;line-height:1.55;color:#000;background:#fff}
-.doc-page{width:210mm;min-height:297mm;padding:14mm 18mm;box-sizing:border-box;background:#fff;margin:0 auto 12px;box-shadow:0 1px 6px rgba(0,0,0,.18)}
-.doc-page p{margin:0 0 4pt}.doc-page h1{font-size:16pt;margin:0}
-.doc-page .indent{text-indent:12mm;text-align:justify}.doc-page .center{text-align:center}.doc-page .right{text-align:right}
-.doc-memo-head{display:flex;align-items:center;justify-content:center;position:relative;margin-bottom:8pt}
-.doc-memo-head .doc-logo{position:absolute;left:0;top:0;width:22mm;height:22mm;object-fit:contain}
-.doc-memo-head h1{padding-top:6mm;padding-bottom:6mm}
-.doc-table{width:100%;border-collapse:collapse;margin:6pt 0;font-size:11.5pt}
+.doc-sheet{--doc-fs:14pt;font-family:"Sarabun","TH SarabunPSK","TH Sarabun New",sans-serif;font-size:var(--doc-fs);line-height:1.38;color:#000;background:#fff}
+.doc-page{width:210mm;min-height:297mm;padding:15mm 20mm 20mm 30mm;box-sizing:border-box;background:#fff;margin:0 auto 12px;box-shadow:0 1px 6px rgba(0,0,0,.18)}
+.doc-page p{margin:0 0 3pt}.doc-page h1{font-size:20pt;margin:0;font-weight:700}
+.doc-page .indent{text-indent:2.5cm;text-align:justify}
+.doc-page .item{text-indent:2.5cm;text-align:justify}
+.doc-page .nj{text-align:left}
+.doc-page .center{text-align:center}.doc-page .right{text-align:right}
+.doc-memo-head{display:flex;align-items:center;justify-content:center;position:relative;min-height:1.5cm;margin-bottom:6pt}
+.doc-memo-head .doc-logo{position:absolute;left:0;top:50%;transform:translateY(-50%);height:1.5cm;width:1.5cm;object-fit:contain}
+.doc-page .doc-memo-head h1{font-size:26pt;line-height:1.2}
+.doc-line{display:flex;align-items:baseline;gap:2mm;border-bottom:1px dotted #000;margin-bottom:3pt;padding-bottom:1pt}
+.doc-line b{font-size:calc(var(--doc-fs) + 3pt);white-space:nowrap}
+.doc-line .v{flex:1}
+.doc-line-two{display:grid;grid-template-columns:1fr 1fr;column-gap:6mm}
+.doc-to{margin-top:4pt!important}.doc-enc{margin-bottom:4pt!important}
+.doc-table{width:100%;border-collapse:collapse;margin:6pt 0;font-size:calc(var(--doc-fs) - 1pt)}
 .doc-table th,.doc-table td{border:1px solid #000;padding:2pt 4pt;vertical-align:top}
-.doc-table.small{font-size:9.5pt}.doc-table.small th{text-align:center}
+.doc-table.small{font-size:calc(var(--doc-fs) - 3pt)}.doc-table.small th{text-align:center}
+.doc-th-opt{display:block;font-weight:400;text-align:left;font-size:calc(var(--doc-fs) - 2pt)}
 .doc-two{display:grid;grid-template-columns:1fr 1fr;gap:10mm;margin-bottom:6pt}
-.doc-page.tight{font-size:11pt;line-height:1.35;padding-top:10mm;padding-bottom:8mm}.doc-page.tight .doc-sign{margin:8pt 0 2pt}
-.doc-sign{text-align:center;margin:14pt 0 6pt}.doc-sign p{margin:0}
-.doc-sign-row{display:grid;grid-template-columns:1fr 1fr;gap:6mm;margin-top:8pt}
+.doc-page.tight{font-size:calc(var(--doc-fs) - 2pt);line-height:1.3;padding-top:10mm;padding-bottom:10mm}
+.doc-page.tight .doc-sign{margin:8pt 0 2pt}
+.doc-page.tight h1{font-size:22pt}
+.doc-dots{display:inline-block;width:5.2cm;border-bottom:1px dotted #000;margin:0 1mm}
+.doc-sign-line{white-space:nowrap}
+.doc-sign-row .doc-dots,.doc-table .doc-dots{width:3.2cm}
+.doc-sign{text-align:center;margin:18pt 0 6pt 6.5cm;width:9.5cm;break-inside:avoid}.doc-sign p{margin:0;text-indent:0}
+.doc-sign-row{display:grid;grid-template-columns:1fr 1fr;gap:6mm;margin-top:8pt;break-inside:avoid}
+.doc-sign-row .doc-sign,.doc-table .doc-sign,.doc-page.tight .doc-sign-row .doc-sign{margin:14pt 0 4pt;width:auto}
+.doc-check{display:inline-block;position:relative;width:3.6mm;height:3.6mm;border:.3mm solid #000;margin-right:2.2mm;vertical-align:-.6mm;box-sizing:border-box;flex:none}
+.doc-check svg{position:absolute;left:.2mm;top:-1.2mm;width:4.4mm;height:4.4mm;overflow:visible}
+.doc-opt{text-indent:0!important;padding-left:2.5cm;position:relative;margin:0 0 2pt}
+.doc-opt .doc-check{position:absolute;left:1.9cm;top:1.6mm;margin:0}
+.doc-table .doc-opt,.doc-sign-row .doc-opt{padding-left:6mm}.doc-table .doc-opt .doc-check,.doc-sign-row .doc-opt .doc-check{left:0}
+.doc-th-opt .doc-check{vertical-align:-.5mm}
+.doc-approve{margin-top:8pt;break-inside:avoid}.doc-approve>p{padding-left:2.5cm}
+.doc-note{margin-top:8pt!important;font-size:calc(var(--doc-fs) - 2pt)}
 @media print{
- @page{size:A4;margin:0}
+ @page{size:A4;margin:15mm 20mm 20mm 30mm}
  body *{visibility:hidden!important}
  .doc-print-area,.doc-print-area *{visibility:visible!important}
  .doc-print-area{position:absolute;left:0;top:0;width:100%}
- .doc-page{margin:0;box-shadow:none;page-break-after:always;break-after:page}
+ .doc-page{margin:0;padding:0;width:auto;min-height:0;box-shadow:none;page-break-after:always;break-after:page}
  .doc-skip{display:none!important}
 }`;
