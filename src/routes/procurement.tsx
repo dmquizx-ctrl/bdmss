@@ -15,7 +15,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { fetchLedgerExpenses, mapLedgerRows, parseCsv, type LedgerEntry } from "@/lib/ledger";
+import { getLedgerExport } from "@/lib/ledger.functions";
+import { mapLedgerRows, parseCsv, type LedgerEntry } from "@/lib/ledger";
+import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
 import {
   addDaysIso,
   defaultProjectName,
@@ -119,17 +121,20 @@ function ProcurementPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [printIdx, setPrintIdx] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [fiscalYear, setFiscalYear] = useState(() => getThaiFiscalYear(new Date()));
 
-  async function load() {
+  async function load(fy = fiscalYear) {
     setLedger((s) => ({ ...s, status: "loading", error: "" }));
     try {
-      const r = await fetchLedgerExpenses();
-      setLedger({ status: "ok", entries: r.entries, source: `ทะเบียนคู่จ่าย (ตาราง ${r.source})`, error: "" });
+      const rows = await getLedgerExport({ data: { fiscalYear: fy } });
+      const entries = mapLedgerRows(rows);
+      setLedger({ status: "ok", entries, source: `ทะเบียนคู่จ่าย ปีงบประมาณ ${fy}`, error: "" });
     } catch (e) {
       setLedger({ status: "error", entries: [], source: "", error: e instanceof Error ? e.message : String(e) });
     }
   }
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(fiscalYear); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fiscalYear]);
 
   useEffect(() => {
     const reset = () => setPrintIdx(null);
@@ -212,6 +217,14 @@ function ProcurementPage() {
             <Field label="ค้นหา (เลข บค / รายการ)" className="min-w-56 flex-1">
               <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="เช่น บค16 หรือ ทัศนศึกษา" />
             </Field>
+            <Field label="ปีงบประมาณ">
+              <select className="h-9 rounded-md border bg-background px-2 text-sm" value={fiscalYear} onChange={(e) => setFiscalYear(Number(e.target.value))}>
+                {[0, 1, 2, 3].map((n) => {
+                  const y = getThaiFiscalYear(new Date()) - n;
+                  return <option key={y} value={y}>{y}</option>;
+                })}
+              </select>
+            </Field>
             <Field label="ประเภท">
               <select className="h-9 rounded-md border bg-background px-2 text-sm" value={kindFilter} onChange={(e) => setKindFilter(e.target.value as "all" | JobKind)}>
                 <option value="all">ทั้งหมด</option>
@@ -228,7 +241,7 @@ function ProcurementPage() {
                 ))}
               </select>
             </Field>
-            <Button variant="outline" onClick={() => void load()}><RefreshCw className="size-4" /> โหลดใหม่</Button>
+            <Button variant="outline" onClick={() => void load(fiscalYear)}><RefreshCw className="size-4" /> โหลดใหม่</Button>
             <Button variant="outline" onClick={() => fileRef.current?.click()}><FileUp className="size-4" /> นำเข้า CSV</Button>
             <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importCsv(f); e.target.value = ""; }} />
           </CardContent>
@@ -241,7 +254,7 @@ function ProcurementPage() {
             <CardContent className="space-y-2 text-sm">
               <pre className="whitespace-pre-wrap rounded bg-muted p-3 text-xs">{ledger.error}</pre>
               <p>
-                ตรวจชื่อตารางใน <code>src/lib/ledger.ts</code> (รายการ LEDGER_TABLES) หรือสิทธิ์อ่าน (RLS) ของตารางนั้น
+                ตรวจว่าตั้ง Secret ชื่อ <code>LEDGER_EXPORT_API_KEY</code> แล้ว และค่าถูกต้อง
                 ระหว่างนี้ใช้ปุ่ม “นำเข้า CSV” ที่ export จากทะเบียนคู่จ่ายแทนได้
               </p>
             </CardContent>
