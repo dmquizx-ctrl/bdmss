@@ -51,9 +51,9 @@ function dateParts(iso: string) {
 }
 
 /* ---------- องค์ประกอบพื้นฐานของแบบฟอร์ม ---------- */
-function Page({ children, tight }: { children: ReactNode; tight?: boolean }) {
+function Page({ children, tight, land }: { children: ReactNode; tight?: boolean; land?: boolean }) {
   return (
-    <section className={tight ? "doc-page tight" : "doc-page"}>
+    <section className={["doc-page", tight ? "tight" : "", land ? "land" : ""].filter(Boolean).join(" ")}>
       <div className="doc-fit">{children}</div>
     </section>
   );
@@ -64,6 +64,10 @@ export function fitDocPages(root: HTMLElement) {
   const doc = root.ownerDocument;
   const win = doc.defaultView;
   if (!win) return;
+  const zoomEl = root.closest<HTMLElement>(".doc-zoom");
+  const prevZoom = zoomEl ? zoomEl.style.zoom : "";
+  if (zoomEl) zoomEl.style.zoom = "1";
+  try {
   const probe = doc.createElement("div");
   probe.style.cssText = "position:absolute;visibility:hidden;width:100mm;height:0";
   root.appendChild(probe);
@@ -74,7 +78,7 @@ export function fitDocPages(root: HTMLElement) {
     const fit = page.querySelector<HTMLElement>(":scope > .doc-fit");
     if (!fit) return;
     const cs = win.getComputedStyle(page);
-    const avail = 296 * mm - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const avail = (page.classList.contains("land") ? 209 : 296) * mm - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
     fit.style.zoom = "";
     const h = fit.scrollHeight;
     if (h > avail) {
@@ -82,6 +86,9 @@ export function fitDocPages(root: HTMLElement) {
       if (z >= 0.85) fit.style.zoom = String(z);
     }
   });
+  } finally {
+    if (zoomEl) zoomEl.style.zoom = prevZoom;
+  }
 }
 
 export function useDocFit<T extends HTMLElement>() {
@@ -200,9 +207,9 @@ function Sign({ label, p, date }: { label: string; p: Person; date?: string }) {
         <span />
         <span className="doc-sig-name">({p.name || "..................................."})</span>
         {label ? <span /> : null}
+        {p.pos ? <><span /><span className="doc-sig-name">ตำแหน่ง {p.pos}</span>{label ? <span /> : null}</> : null}
+        {date ? <><span /><span className="doc-sig-name">วันที่ {formatThaiDate(date)}</span>{label ? <span /> : null}</> : null}
       </div>
-      {p.pos ? <p>ตำแหน่ง {p.pos}</p> : null}
-      {date ? <p>วันที่ {formatThaiDate(date)}</p> : null}
     </div>
   );
 }
@@ -576,7 +583,7 @@ function UtilEvidence({ u }: { u: UtilData }) {
   const sum = (f: (r: UtilRow) => number) => u.rows.reduce((s, r) => s + f(r), 0);
   const schoolShort = u.school.name.replace(/^โรงเรียน/, "");
   return (
-    <Page>
+    <Page land>
       <p className="center"><b>ค่าสาธารณูปโภค แผนงบประมาณเงินอุดหนุนค่าใช้จ่ายรายหัวนักเรียนระดับประถมศึกษา</b></p>
       <p className="center"><b>{u.school.name} {district}</b></p>
       <table className="doc-table small">
@@ -584,7 +591,7 @@ function UtilEvidence({ u }: { u: UtilData }) {
           <tr>
             <th style={{ width: "5%" }}>ที่</th><th>โรงเรียน</th><th style={{ width: "7%" }}>เดือน</th>
             <th>ค่าน้ำประปา</th><th>ค่าไฟฟ้า</th><th>ค่าอินเทอร์เน็ต</th><th>ค่าใช้จ่ายเบ็ดเตล็ด</th>
-            <th>รวม</th><th>ผู้สำรองจ่าย</th><th>เลขที่บัญชี</th>
+            <th>รวม</th><th style={{ width: "17%" }}>ผู้สำรองจ่าย</th><th style={{ width: "22%" }}>เลขที่บัญชี</th>
           </tr>
         </thead>
         <tbody>
@@ -594,7 +601,8 @@ function UtilEvidence({ u }: { u: UtilData }) {
               <td className="right">{money(r.water)}</td><td className="right">{money(r.electric)}</td>
               <td className="right">{money(r.internet)}</td><td className="right">{money(r.misc)}</td>
               <td className="right">{formatMoney(rowTotal(r))}</td>
-              <td>{i === 0 ? u.payerName : ""}</td><td>{i === 0 ? u.bank : ""}</td>
+              {i === 0 ? <td rowSpan={u.rows.length}>{u.payerName}</td> : null}
+              {i === 0 ? <td rowSpan={u.rows.length}>{u.bank}</td> : null}
             </tr>
           ))}
           <tr>
@@ -711,10 +719,11 @@ export const documentCss = `
 .doc-th-opt{display:block;font-weight:400;text-align:left;font-size:calc(var(--doc-fs) - 2pt)}
 .doc-two{display:grid;grid-template-columns:1fr 1fr;gap:10mm;margin-bottom:2mm}
 .doc-page.tight{padding-top:10mm;padding-bottom:10mm}
+.doc-page.land{page:land;width:297mm;min-height:210mm;padding:9mm 14mm 11mm}
 .doc-page.tight .doc-table th,.doc-page.tight .doc-table td{height:7mm}
 .doc-sign{display:block;width:max-content;max-width:100%;margin:12mm 5mm 2mm auto;text-align:center;break-inside:avoid}
 .doc-sign p{margin:0;text-indent:0}
-.doc-sig-grid{display:grid;justify-content:center;column-gap:1.2mm;row-gap:1.8mm;white-space:nowrap;align-items:end}
+.doc-sig-grid{display:grid;justify-content:center;column-gap:1.2mm;row-gap:.6mm;white-space:nowrap;align-items:end}
 .doc-sig-fill{display:block;border-bottom:1px dotted #000;height:.95em}
 .doc-sig-name{display:flex;justify-content:center;min-width:max-content}
 .doc-sign-row{display:grid;grid-template-columns:1fr 1fr;gap:6mm;margin-top:3mm;break-inside:avoid}
@@ -727,11 +736,13 @@ export const documentCss = `
 .doc-th-opt .doc-check{vertical-align:-.3mm}
 .doc-approve{margin-top:3mm;break-inside:avoid}.doc-approve>p{padding-left:16mm}
 .doc-note{margin-top:2mm!important}
+@page land{size:A4 landscape;margin:0}
 @media print{
  @page{size:A4 portrait;margin:0}
  body *{visibility:hidden!important}
  .doc-print-area,.doc-print-area *{visibility:visible!important}
  .doc-print-area{position:absolute;left:0;top:0;width:210mm}
  .doc-page{margin:0;width:210mm;min-height:296mm;box-shadow:none;page-break-after:always;break-after:page}
+ .doc-page.land{width:297mm;min-height:209mm}
  .doc-skip{display:none!important}
 }`;
