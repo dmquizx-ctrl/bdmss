@@ -64,9 +64,10 @@ export function fitDocPages(root: HTMLElement) {
   const doc = root.ownerDocument;
   const win = doc.defaultView;
   if (!win) return;
-  const zoomEl = root.closest<HTMLElement>(".doc-zoom");
-  const prevZoom = zoomEl ? zoomEl.style.zoom : "";
-  if (zoomEl) zoomEl.style.zoom = "1";
+  // พรีวิวซูมที่กล่องห่อแต่ละใบ (data-doc) — ปิดซูมชั่วคราวระหว่างวัด เพื่อให้หน่วย mm ตรงกับกระดาษจริง
+  const wraps = Array.from(root.querySelectorAll<HTMLElement>(":scope > [data-doc]"));
+  const prevZooms = wraps.map((w) => w.style.zoom);
+  wraps.forEach((w) => { w.style.zoom = "1"; });
   try {
   const probe = doc.createElement("div");
   probe.style.cssText = "position:absolute;visibility:hidden;width:100mm;height:0";
@@ -87,7 +88,7 @@ export function fitDocPages(root: HTMLElement) {
     }
   });
   } finally {
-    if (zoomEl) zoomEl.style.zoom = prevZoom;
+    wraps.forEach((w, i) => { w.style.zoom = prevZooms[i] ?? ""; });
   }
 }
 
@@ -112,6 +113,7 @@ export function printDocs(root: HTMLElement, idx: number | null = null) {
     .filter((el) => idx === null || el.getAttribute("data-doc") === String(idx))
     .map((el) => {
       const c = el.cloneNode(true) as HTMLElement;
+      c.style.zoom = "";
       c.querySelectorAll(".doc-skip").forEach((n) => n.remove());
       return c.outerHTML;
     })
