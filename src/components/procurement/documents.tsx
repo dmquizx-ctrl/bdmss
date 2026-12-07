@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 
 import { formatMoney, formatThaiDate, parseIsoDate, thaiBahtText } from "@/lib/procurement-utils";
 
@@ -39,9 +39,58 @@ const plan = (project: string) => stripLead(project, "โครงการ");
 const purposeText = (p: string) => stripLead(p, "เพื่อ") || "ดำเนินกิจกรรมของโรงเรียน";
 const person = (p: Person) => dots(p.name, "...................................");
 
+const THAI_MONTHS = [
+  "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
+  "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
+];
+/** แยกวันที่ ISO (ค.ศ.) เป็น วัน / เดือนไทย / พ.ศ. สำหรับช่อง "วันที่ เดือน พ.ศ." ของบันทึกข้อความ */
+function dateParts(iso: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
+  if (!m) return { day: "", month: "", year: "" };
+  return { day: String(Number(m[3])), month: THAI_MONTHS[Number(m[2]) - 1] ?? "", year: String(Number(m[1]) + 543) };
+}
+
 /* ---------- องค์ประกอบพื้นฐานของแบบฟอร์ม ---------- */
 function Page({ children, tight }: { children: ReactNode; tight?: boolean }) {
-  return <section className={tight ? "doc-page tight" : "doc-page"}>{children}</section>;
+  return (
+    <section className={tight ? "doc-page tight" : "doc-page"}>
+      <div className="doc-fit">{children}</div>
+    </section>
+  );
+}
+
+/** ย่อหน้าให้พอดี 1 แผ่น A4: วัดความสูงจริงหลังโหลดฟอนต์ แล้วใช้ zoom ย่อเฉพาะที่ล้นเล็กน้อย (ไม่ต่ำกว่า 85% — ถ้าล้นกว่านั้นปล่อยให้ต่อหน้าถัดไป) */
+export function fitDocPages(root: HTMLElement) {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:absolute;visibility:hidden;width:100mm;height:0";
+  root.appendChild(probe);
+  const mm = probe.offsetWidth / 100;
+  root.removeChild(probe);
+  if (!mm) return;
+  root.querySelectorAll<HTMLElement>(".doc-page").forEach((page) => {
+    const fit = page.querySelector<HTMLElement>(":scope > .doc-fit");
+    if (!fit) return;
+    const cs = getComputedStyle(page);
+    const avail = 296 * mm - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    fit.style.zoom = "";
+    const h = fit.scrollHeight;
+    if (h > avail) {
+      const z = (avail / h) * 0.99;
+      if (z >= 0.85) fit.style.zoom = String(z);
+    }
+  });
+}
+
+export function useDocFit<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    let off = false;
+    const run = () => { if (!off && ref.current) fitDocPages(ref.current); };
+    run();
+    void document.fonts?.ready.then(run);
+    return () => { off = true; };
+  });
+  return ref;
 }
 
 /** ช่องเครื่องหมายถูก ☑ / ☐ (วาดด้วย SVG ไม่ขึ้นกับฟอนต์) */
@@ -75,29 +124,42 @@ function Approve({ title, children }: { title?: string; children: ReactNode }) {
 function Memo({
   school, no, date, subject, to, children,
 }: { school: string; no: string; date: string; subject: string; to: string; children: ReactNode }) {
+  const d = dateParts(date);
   return (
     <Page>
       <div className="doc-memo-head">
         <img src="/doc-logo.jpg" alt="ตราครุฑ" className="doc-logo" />
         <h1>บันทึกข้อความ</h1>
       </div>
-      <div className="doc-line"><b>ส่วนราชการ</b><span className="v">{school}</span></div>
-      <div className="doc-line-two">
-        <div className="doc-line"><b>ที่</b><span className="v">{no}</span></div>
-        <div className="doc-line"><b>วันที่</b><span className="v">{formatThaiDate(date)}</span></div>
+      <p><b>ส่วนราชการ</b> {school}</p>
+      <div className="doc-row">
+        <b>ที่</b><span className="grow" style={{ maxWidth: "78mm" }}>{no}</span>
+        <b>วันที่</b><span className="grow" style={{ maxWidth: "14mm", textAlign: "center" }}>{d.day}</span>
+        <b>เดือน</b><span className="grow" style={{ maxWidth: "34mm", textAlign: "center" }}>{d.month}</span>
+        <b>พ.ศ.</b><span className="grow" style={{ maxWidth: "20mm", textAlign: "center" }}>{d.year}</span>
       </div>
-      <div className="doc-line"><b>เรื่อง</b><span className="v">{subject}</span></div>
+      <p className="doc-subj"><b>เรื่อง</b> {subject}</p>
       <p className="doc-to"><b>เรียน</b> {to}</p>
-      {children}
+      <div className="doc-body">{children}</div>
     </Page>
   );
 }
 
+/** บล็อกลายเซ็น: "ลงชื่อ ........ [label]" แล้วชื่ออยู่กึ่งกลางเส้นประพอดี · ตำแหน่ง/วันที่จัดกึ่งกลางเทียบกับบรรทัดที่ยาวที่สุด · ชิดขวาของหน้า */
 function Sign({ label, p, date }: { label: string; p: Person; date?: string }) {
+  const cols: CSSProperties = {
+    gridTemplateColumns: `auto minmax(var(--sig-fill,40mm),max-content)${label ? " auto" : ""}`,
+  };
   return (
     <div className="doc-sign">
-      <p className="doc-sign-line">ลงชื่อ<span className="doc-dots" />{label}</p>
-      <p>({p.name || "..................................."})</p>
+      <div className="doc-sig-grid" style={cols}>
+        <span>ลงชื่อ</span>
+        <span className="doc-sig-fill" />
+        {label ? <span>{label}</span> : null}
+        <span />
+        <span className="doc-sig-name">({p.name || "..................................."})</span>
+        {label ? <span /> : null}
+      </div>
       {p.pos ? <p>ตำแหน่ง {p.pos}</p> : null}
       {date ? <p>วันที่ {formatThaiDate(date)}</p> : null}
     </div>
@@ -520,7 +582,7 @@ function UtilApproval({ u }: { u: UtilData }) {
       </p>
       <p className="indent">จึงเรียนมาเพื่อโปรดอนุมัติ</p>
       <Sign label="ผู้ขอเบิก" p={{ name: u.payerName, pos: "" }} date={u.docDate} />
-      <table className="doc-table">
+      <table className="doc-table doc-ap">
         <tbody>
           <tr>
             <td style={{ width: "50%" }}>
@@ -573,54 +635,63 @@ export function renderDocument(index: number, d: DocData) {
 }
 
 /*
- * มาตรฐานหน้ากระดาษตามระเบียบสำนักนายกรัฐมนตรีว่าด้วยงานสารบรรณ
- *  - A4, ขอบซ้าย 3 ซม. ขวา 2 ซม. บน 1.5 ซม. ล่าง 2 ซม.
- *  - ตราครุฑสูง 1.5 ซม. คำว่า "บันทึกข้อความ" ตัวหนา 26pt
- *  - ย่อหน้าเยื้อง 2.5 ซม. ตัวอักษร Sarabun (14pt ของ Sarabun ≈ ขนาดสายตาเท่า TH SarabunPSK 16pt)
+ * รูปแบบบันทึกข้อความ (ยึดตามแบบที่ใช้ในระบบคำขอใช้งบประมาณ)
+ *  - A4 ขอบในหน้า: บน 12mm ล่าง 14mm ซ้าย 20mm ขวา 17mm (พิมพ์ด้วย @page margin 0)
+ *  - ฟอนต์ TH Sarabun New 16pt, line-height 1.12, ครุฑสูง 15mm, "บันทึกข้อความ" 29pt ตัวหนา
+ *  - ย่อหน้าเยื้อง 16mm, จัดชิดสองข้าง, ช่อง ที่/วันที่/เดือน/พ.ศ. เป็นเส้นจุดไข่ปลา, เรื่องมีเส้นทึบใต้บรรทัด
+ *  - ลายเซ็น: ชื่ออยู่กึ่งกลางเส้นประ · หน้าที่ล้นเล็กน้อยถูกย่อให้พอดี 1 แผ่นด้วย fitDocPages
  */
 export const documentCss = `
-.doc-sheet{--doc-fs:14pt;font-family:"Sarabun","TH SarabunPSK","TH Sarabun New",sans-serif;font-size:var(--doc-fs);line-height:1.38;color:#000;background:#fff}
-.doc-page{width:210mm;min-height:297mm;padding:15mm 20mm 20mm 30mm;box-sizing:border-box;background:#fff;margin:0 auto 12px;box-shadow:0 1px 6px rgba(0,0,0,.18)}
-.doc-page p{margin:0 0 3pt}.doc-page h1{font-size:20pt;margin:0;font-weight:700}
-.doc-page .indent{text-indent:2.5cm;text-align:justify}
-.doc-page .item{text-indent:2.5cm;text-align:justify}
+@font-face{font-family:"TH Sarabun New";src:local("TH Sarabun New"),local("THSarabunNew"),url("/__l5e/assets-v1/b23ac8e0-ae1b-4a3a-9d51-be379d210205/th-sarabun-psk.woff") format("woff");font-weight:400 500}
+@font-face{font-family:"TH Sarabun New";src:local("TH Sarabun New Bold"),local("THSarabunNew-Bold"),url("/__l5e/assets-v1/8715e2a4-7c23-4a0b-adfc-d2713fcb6606/th-sarabun-psk-bold.woff") format("woff");font-weight:600 900}
+.doc-sheet{--doc-fs:16pt;font-family:"TH Sarabun New","TH SarabunPSK","Sarabun",sans-serif;font-size:var(--doc-fs);line-height:1.12;color:#000;background:#fff}
+.doc-sheet *{box-sizing:border-box}
+.doc-page{width:210mm;min-height:297mm;padding:12mm 17mm 14mm 20mm;background:#fff;margin:0 auto 12px;box-shadow:0 1px 6px rgba(0,0,0,.18);position:relative}
+.doc-page p{margin:0}
+.doc-page h1{font-size:20pt;margin:0;font-weight:700}
+.doc-page b{font-weight:700}
+.doc-page .indent,.doc-page .item{text-indent:16mm;margin-top:1mm}
+.doc-body p{text-align:justify;text-justify:inter-word}
 .doc-page .nj{text-align:left}
 .doc-page .center{text-align:center}.doc-page .right{text-align:right}
-.doc-memo-head{display:flex;align-items:center;justify-content:center;position:relative;min-height:1.5cm;margin-bottom:6pt}
-.doc-memo-head .doc-logo{position:absolute;left:0;top:50%;transform:translateY(-50%);height:1.5cm;width:1.5cm;object-fit:contain}
-.doc-page .doc-memo-head h1{font-size:26pt;line-height:1.2}
-.doc-line{display:flex;align-items:baseline;gap:2mm;border-bottom:1px dotted #000;margin-bottom:3pt;padding-bottom:1pt}
-.doc-line b{font-size:calc(var(--doc-fs) + 3pt);white-space:nowrap}
-.doc-line .v{flex:1}
-.doc-line-two{display:grid;grid-template-columns:1fr 1fr;column-gap:6mm}
-.doc-to{margin-top:4pt!important}.doc-enc{margin-bottom:4pt!important}
-.doc-table{width:100%;border-collapse:collapse;margin:6pt 0;font-size:calc(var(--doc-fs) - 1pt)}
-.doc-table th,.doc-table td{border:1px solid #000;padding:2pt 4pt;vertical-align:top}
-.doc-table.small{font-size:calc(var(--doc-fs) - 3pt)}.doc-table.small th{text-align:center}
+.doc-memo-head{position:relative;height:15mm;margin-bottom:3mm}
+.doc-memo-head .doc-logo{position:absolute;left:0;top:0;height:15mm;width:auto;object-fit:contain}
+.doc-page .doc-memo-head h1{text-align:center;font-size:29pt;font-weight:700;line-height:15mm}
+.doc-row{display:flex;align-items:flex-end;gap:2mm;white-space:nowrap}
+.doc-row .grow{flex:1;border-bottom:1px dotted #000;min-height:.95em;line-height:.95;padding:0 1.5mm;overflow:hidden;white-space:nowrap}
+.doc-page .doc-subj{border-bottom:1px solid #000;padding-bottom:1mm;margin-top:.5mm}
+.doc-to{margin-top:3mm!important}.doc-body{margin-top:2mm}.doc-enc{margin-bottom:1mm!important}
+.doc-table{width:100%;border-collapse:collapse;table-layout:auto;margin:3mm 0;font-size:var(--doc-fs)}
+.doc-table th,.doc-table td{border:1px solid #000;padding:0 1.5mm;vertical-align:middle;height:8.5mm;overflow-wrap:anywhere}
+.doc-table th{text-align:center;font-weight:700;line-height:1.05}
+.doc-table tr{break-inside:avoid;page-break-inside:avoid}
+.doc-table.small{font-size:calc(var(--doc-fs) - 3pt)}.doc-table.small th,.doc-table.small td{height:auto}
+.doc-table.doc-ap td{vertical-align:top;height:36mm;padding:1.5mm 2.5mm}
 .doc-th-opt{display:block;font-weight:400;text-align:left;font-size:calc(var(--doc-fs) - 2pt)}
-.doc-two{display:grid;grid-template-columns:1fr 1fr;gap:10mm;margin-bottom:6pt}
-.doc-page.tight{font-size:calc(var(--doc-fs) - 2pt);line-height:1.3;padding-top:10mm;padding-bottom:10mm}
-.doc-page.tight .doc-sign{margin:8pt 0 2pt}
-.doc-page.tight h1{font-size:22pt}
-.doc-dots{display:inline-block;width:5.2cm;border-bottom:1px dotted #000;margin:0 1mm}
-.doc-sign-line{white-space:nowrap}
-.doc-sign-row .doc-dots,.doc-table .doc-dots{width:3.2cm}
-.doc-sign{text-align:center;margin:18pt 0 6pt 6.5cm;width:9.5cm;break-inside:avoid}.doc-sign p{margin:0;text-indent:0}
-.doc-sign-row{display:grid;grid-template-columns:1fr 1fr;gap:6mm;margin-top:8pt;break-inside:avoid}
-.doc-sign-row .doc-sign,.doc-table .doc-sign,.doc-page.tight .doc-sign-row .doc-sign{margin:14pt 0 4pt;width:auto}
-.doc-check{display:inline-block;position:relative;width:3.6mm;height:3.6mm;border:.3mm solid #000;margin-right:2.2mm;vertical-align:-.6mm;box-sizing:border-box;flex:none}
+.doc-two{display:grid;grid-template-columns:1fr 1fr;gap:10mm;margin-bottom:2mm}
+.doc-page.tight{font-size:calc(var(--doc-fs) - 2pt);padding-top:10mm;padding-bottom:10mm}
+.doc-page.tight .doc-table th,.doc-page.tight .doc-table td{height:7mm}
+.doc-page.tight .doc-memo-head h1{font-size:26pt}
+.doc-sign{display:block;width:max-content;max-width:100%;margin:12mm 5mm 2mm auto;text-align:center;break-inside:avoid}
+.doc-sign p{margin:0;text-indent:0}
+.doc-sig-grid{display:grid;justify-content:center;column-gap:1.2mm;row-gap:1.8mm;white-space:nowrap;align-items:end}
+.doc-sig-fill{display:block;border-bottom:1px dotted #000;height:.95em}
+.doc-sig-name{display:flex;justify-content:center;min-width:max-content}
+.doc-sign-row{display:grid;grid-template-columns:1fr 1fr;gap:6mm;margin-top:3mm;break-inside:avoid}
+.doc-sign-row .doc-sign,.doc-table .doc-sign{--sig-fill:30mm;margin:10mm auto 2mm;width:max-content}
+.doc-check{display:inline-block;position:relative;width:3.4mm;height:3.4mm;border:.3mm solid #000;margin-right:2mm;vertical-align:-.3mm;box-sizing:border-box;flex:none}
 .doc-check svg{position:absolute;left:.2mm;top:-1.2mm;width:4.4mm;height:4.4mm;overflow:visible}
-.doc-opt{text-indent:0!important;padding-left:2.5cm;position:relative;margin:0 0 2pt}
-.doc-opt .doc-check{position:absolute;left:1.9cm;top:1.6mm;margin:0}
+.doc-opt{text-indent:0!important;padding-left:16mm;position:relative;margin:0 0 .5mm;text-align:left!important}
+.doc-opt .doc-check{position:absolute;left:10mm;top:1.2mm;margin:0}
 .doc-table .doc-opt,.doc-sign-row .doc-opt{padding-left:6mm}.doc-table .doc-opt .doc-check,.doc-sign-row .doc-opt .doc-check{left:0}
-.doc-th-opt .doc-check{vertical-align:-.5mm}
-.doc-approve{margin-top:8pt;break-inside:avoid}.doc-approve>p{padding-left:2.5cm}
-.doc-note{margin-top:8pt!important;font-size:calc(var(--doc-fs) - 2pt)}
+.doc-th-opt .doc-check{vertical-align:-.3mm}
+.doc-approve{margin-top:3mm;break-inside:avoid}.doc-approve>p{padding-left:16mm}
+.doc-note{margin-top:2mm!important;font-size:calc(var(--doc-fs) - 1pt)}
 @media print{
- @page{size:A4;margin:15mm 20mm 20mm 30mm}
+ @page{size:A4 portrait;margin:0}
  body *{visibility:hidden!important}
  .doc-print-area,.doc-print-area *{visibility:visible!important}
- .doc-print-area{position:absolute;left:0;top:0;width:100%}
- .doc-page{margin:0;padding:0;width:auto;min-height:0;box-shadow:none;page-break-after:always;break-after:page}
+ .doc-print-area{position:absolute;left:0;top:0;width:210mm}
+ .doc-page{margin:0;width:210mm;min-height:296mm;box-shadow:none;page-break-after:always;break-after:page}
  .doc-skip{display:none!important}
 }`;
