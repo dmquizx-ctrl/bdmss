@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { formatMoney, formatThaiDate, thaiBahtText } from "@/lib/procurement-utils";
+import { formatMoney, formatThaiDate, parseIsoDate, thaiBahtText } from "@/lib/procurement-utils";
 
 export type DocItem = { name: string; qty: number; unit: string; price: number };
 export type Person = { name: string; pos: string };
@@ -313,6 +313,138 @@ function Requisition({ d }: { d: DocData }) {
   );
 }
 
+
+/* ================= ชุดเอกสารค่าสาธารณูปโภค (3 หน้า) ================= */
+export type UtilRow = { month: string; water: number; electric: number; internet: number; misc: number };
+
+export type UtilData = {
+  docDate: string;
+  docNo: string;
+  amount: number;
+  rows: UtilRow[];
+  payerName: string;
+  bank: string;
+  budget: number;
+  previous: number;
+  finance: Person;
+  director: Person;
+  school: DocData["school"];
+};
+
+const district = "สำนักงานเขตพื้นที่การศึกษาประถมศึกษาลำพูนเขต 2";
+const money = (n: number) => (n ? formatMoney(n) : "");
+const rowTotal = (r: UtilRow) => r.water + r.electric + r.internet + r.misc;
+
+function UtilRequestMemo({ u }: { u: UtilData }) {
+  const amt = formatMoney(u.amount);
+  const remaining = u.budget - u.previous - u.amount;
+  const year = (parseIsoDate(u.docDate)?.getFullYear() ?? 0) + 543;
+  const where = u.school.area.replace(/^ตำบล\S+\s*/, "");
+  return (
+    <Page>
+      <div className="doc-memo-head">
+        <img src="/doc-logo.jpg" alt="" className="doc-logo" />
+        <h1>บันทึกข้อความ</h1>
+      </div>
+      <p><b>ส่วนราชการ</b> {u.school.name} {where}</p>
+      <p><b>ที่</b> {u.docNo || "........"} / {year} <b>วันที่</b> {formatThaiDate(u.docDate)}</p>
+      <p><b>เรื่อง</b> ขออนุมัติเบิกค่าสาธารณูปโภค</p>
+      <p>เรียน ผู้อำนวยการ{u.school.name}</p>
+      <p>สิ่งที่ส่งมาด้วย 1.หลักฐานขอเบิก จำนวน 2 ฉบับ</p>
+      <p className="indent">ด้วยทาง{u.school.name}ได้ส่งเอกสารและหลักฐานเพื่อขอเบิกเงินค่าสาธารณูปโภค</p>
+      <p>แผนงาน การจัดการศึกษาขั้นพื้นฐาน งานโครงการ.......................................................</p>
+      <p>หมวด เงินอุดหนุน รายการ ค่าสาธารณูปโภค</p>
+      <p>งบค่าใช้จ่ายรายหัวนักเรียน ได้รับงบประมาณ {formatMoney(u.budget)} บาท</p>
+      <p>อนุมัติเงินประจำงวด............................ บาท เบิกครั้งก่อน {formatMoney(u.previous)} บาท</p>
+      <p>เบิกครั้งนี้ {amt} บาท ({thaiBahtText(u.amount)}) คงเหลือ {formatMoney(remaining)} บาท</p>
+      <p className="indent">ได้ตรวจสอบถูกต้องและได้ปฏิบัติตามระเบียบสำนักนายกรัฐมนตรีว่าด้วยการพัสดุ พ.ศ. 2560 และแก้ไขเพิ่มเติม</p>
+      <p className="indent">จึงเรียนมาเพื่อโปรดทราบและพิจารณาดำเนินการ</p>
+      <Sign label="" p={u.finance} />
+      <p>ความเห็นของผู้บังคับบัญชา.............................................................................................</p>
+      <p>.....................................................................................................................................</p>
+      <p>.....................................................................................................................................</p>
+      <Sign label="" p={{ name: u.director.name, pos: u.director.pos }} />
+    </Page>
+  );
+}
+
+function UtilEvidence({ u }: { u: UtilData }) {
+  const sum = (f: (r: UtilRow) => number) => u.rows.reduce((s, r) => s + f(r), 0);
+  const schoolShort = u.school.name.replace(/^โรงเรียน/, "");
+  return (
+    <Page>
+      <p className="center"><b>ค่าสาธารณูปโภค แผนงบประมาณเงินอุดหนุนค่าใช้จ่ายรายหัวนักเรียนระดับประถมศึกษา</b></p>
+      <p className="center"><b>{u.school.name} {district}</b></p>
+      <table className="doc-table small">
+        <thead>
+          <tr>
+            <th style={{ width: "5%" }}>ที่</th><th>โรงเรียน</th><th style={{ width: "7%" }}>เดือน</th>
+            <th>ค่าน้ำประปา</th><th>ค่าไฟฟ้า</th><th>ค่าอินเตอร์เน็ต</th><th>ค่าใช้จ่ายเบ็ดเตล็ด</th>
+            <th>รวม</th><th>ผู้สำรองจ่าย</th><th>เลขที่บัญชี</th>
+          </tr>
+        </thead>
+        <tbody>
+          {u.rows.map((r, i) => (
+            <tr key={i}>
+              <td className="center">{i + 1}</td><td>{schoolShort}</td><td className="center">{r.month}</td>
+              <td className="right">{money(r.water)}</td><td className="right">{money(r.electric)}</td>
+              <td className="right">{money(r.internet)}</td><td className="right">{money(r.misc)}</td>
+              <td className="right">{formatMoney(rowTotal(r))}</td>
+              <td>{i === 0 ? u.payerName : ""}</td><td>{i === 0 ? u.bank : ""}</td>
+            </tr>
+          ))}
+          <tr>
+            <td colSpan={3} className="center"><b>รวม</b></td>
+            <td className="right">{money(sum((r) => r.water))}</td><td className="right">{money(sum((r) => r.electric))}</td>
+            <td className="right">{money(sum((r) => r.internet))}</td><td className="right">{money(sum((r) => r.misc))}</td>
+            <td className="right"><b>{formatMoney(sum(rowTotal))}</b></td><td /><td />
+          </tr>
+        </tbody>
+      </table>
+      <div className="doc-sign-row"><div /><Sign label="ผู้ขอเบิก" p={u.finance} /></div>
+    </Page>
+  );
+}
+
+function UtilApproval({ u }: { u: UtilData }) {
+  const amt = formatMoney(u.amount);
+  return (
+    <Page>
+      <p className="indent">
+        ข้าพเจ้าขออนุมัติเบิกเงินค่าสาธารณูปโภค เป็นเงิน {amt} บาท ({thaiBahtText(u.amount)}) เนื่องจากข้าพเจ้าได้สำรองเงินส่วนตัวจ่ายไปก่อนแล้ว
+      </p>
+      <p className="indent">จึงเรียนมาเพื่อโปรดอนุมัติ</p>
+      <Sign label="ผู้ขอเบิก" p={u.finance} />
+      <table className="doc-table">
+        <tbody>
+          <tr>
+            <td style={{ width: "50%" }}>
+              <p><b>ความเห็นเจ้าหน้าที่การเงิน</b></p>
+              <p>เห็นควรอนุมัติให้จ่ายเงินจาก</p>
+              <p>รายการค่าสาธารณูปโภคเป็น {amt} บาท</p>
+              <Sign label="เจ้าหน้าที่การเงิน" p={u.finance} />
+            </td>
+            <td>
+              <p><b>ความเห็นผู้บริหารสถานศึกษา</b></p>
+              <p>- อนุมัติให้จ่ายเงินได้</p>
+              <br />
+              <Sign label="" p={u.director} />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </Page>
+  );
+}
+
+export const utilityTitles = ["บันทึกข้อความขออนุมัติเบิก", "หลักฐานขอเบิก (ตาราง)", "ใบขออนุมัติเบิกและความเห็น"] as const;
+
+export function renderUtilityDocument(index: number, u: UtilData) {
+  if (index === 0) return <UtilRequestMemo u={u} />;
+  if (index === 1) return <UtilEvidence u={u} />;
+  return <UtilApproval u={u} />;
+}
+
 export const documentTitles = [
   "รายงานขอซื้อ",
   "รายละเอียดแนบท้าย",
@@ -346,6 +478,7 @@ export const documentCss = `
 .doc-memo-head h1{padding-top:6mm;padding-bottom:6mm}
 .doc-table{width:100%;border-collapse:collapse;margin:6pt 0;font-size:11.5pt}
 .doc-table th,.doc-table td{border:1px solid #000;padding:2pt 4pt;vertical-align:top}
+.doc-table.small{font-size:9.5pt}.doc-table.small th{text-align:center}
 .doc-two{display:grid;grid-template-columns:1fr 1fr;gap:10mm;margin-bottom:6pt}
 .doc-page.tight{font-size:11pt;line-height:1.35;padding-top:10mm;padding-bottom:8mm}.doc-page.tight .doc-sign{margin:8pt 0 2pt}
 .doc-sign{text-align:center;margin:14pt 0 6pt}.doc-sign p{margin:0}
