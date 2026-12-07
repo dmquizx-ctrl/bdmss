@@ -59,9 +59,12 @@ function Page({ children, tight }: { children: ReactNode; tight?: boolean }) {
   );
 }
 
-/** ย่อหน้าให้พอดี 1 แผ่น A4: วัดความสูงจริงหลังโหลดฟอนต์ แล้วใช้ zoom ย่อเฉพาะที่ล้นเล็กน้อย (ไม่ต่ำกว่า 85% — ถ้าล้นกว่านั้นปล่อยให้ต่อหน้าถัดไป) */
+/** ย่อหน้าให้พอดี 1 แผ่น A4: วัดความสูงจริงหลังโหลดฟอนต์ แล้วใช้ zoom ย่อเฉพาะที่ล้นเล็กน้อย (ไม่ต่ำกว่า 85% — ถ้าล้นกว่านั้นปล่อยให้ต่อหน้าถัดไป) · ใช้ได้ทั้งในหน้าจอและใน iframe พิมพ์ */
 export function fitDocPages(root: HTMLElement) {
-  const probe = document.createElement("div");
+  const doc = root.ownerDocument;
+  const win = doc.defaultView;
+  if (!win) return;
+  const probe = doc.createElement("div");
   probe.style.cssText = "position:absolute;visibility:hidden;width:100mm;height:0";
   root.appendChild(probe);
   const mm = probe.offsetWidth / 100;
@@ -70,7 +73,7 @@ export function fitDocPages(root: HTMLElement) {
   root.querySelectorAll<HTMLElement>(".doc-page").forEach((page) => {
     const fit = page.querySelector<HTMLElement>(":scope > .doc-fit");
     if (!fit) return;
-    const cs = getComputedStyle(page);
+    const cs = win.getComputedStyle(page);
     const avail = 296 * mm - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
     fit.style.zoom = "";
     const h = fit.scrollHeight;
@@ -91,6 +94,44 @@ export function useDocFit<T extends HTMLElement>() {
     return () => { off = true; };
   });
   return ref;
+}
+
+/**
+ * สั่งพิมพ์ออกเครื่องพิมพ์ผ่าน iframe ซ่อน (ไม่พึ่งป๊อปอัป และไม่พิมพ์ส่วนอื่นของหน้าเว็บติดไปด้วย)
+ * root = กล่อง .doc-print-area ที่มีลูกเป็นเอกสารแต่ละใบ (แต่ละใบมี data-doc=ลำดับ) · idx = null พิมพ์ทั้งชุด
+ */
+export function printDocs(root: HTMLElement, idx: number | null = null) {
+  const parts = Array.from(root.children)
+    .filter((el) => idx === null || el.getAttribute("data-doc") === String(idx))
+    .map((el) => {
+      const c = el.cloneNode(true) as HTMLElement;
+      c.querySelectorAll(".doc-skip").forEach((n) => n.remove());
+      return c.outerHTML;
+    })
+    .join("");
+  const extra =
+    "html,body{margin:0;padding:0;background:#fff}.doc-page{margin:0!important;box-shadow:none!important}" +
+    "@media print{.doc-print-area{position:static!important;width:auto!important}" +
+    ".doc-print-area>div{break-after:page;page-break-after:always}.doc-print-area>div:last-child{break-after:auto;page-break-after:auto}" +
+    ".doc-page{break-after:auto!important;page-break-after:auto!important}}";
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;left:-9999px;top:0;width:210mm;height:297mm;border:0;visibility:hidden";
+  frame.srcdoc =
+    `<!doctype html><html lang="th"><head><meta charset="utf-8"/><base href="${location.origin}/"/>` +
+    `<title>เอกสารจัดซื้อจัดจ้าง</title><style>${documentCss}</style><style>${extra}</style></head>` +
+    `<body><div class="doc-print-area doc-sheet">${parts}</div></body></html>`;
+  frame.onload = async () => {
+    const w = frame.contentWindow;
+    if (!w) return;
+    try { await w.document.fonts.ready; } catch { /* ignore */ }
+    const area = w.document.querySelector<HTMLElement>(".doc-print-area");
+    if (area) fitDocPages(area);
+    w.focus();
+    w.print();
+    setTimeout(() => frame.remove(), 60000);
+  };
+  document.body.appendChild(frame);
 }
 
 /** ช่องเครื่องหมายถูก ☑ / ☐ (วาดด้วย SVG ไม่ขึ้นกับฟอนต์) */
@@ -665,13 +706,12 @@ export const documentCss = `
 .doc-table th,.doc-table td{border:1px solid #000;padding:0 1.5mm;vertical-align:middle;height:8.5mm;overflow-wrap:anywhere}
 .doc-table th{text-align:center;font-weight:700;line-height:1.05}
 .doc-table tr{break-inside:avoid;page-break-inside:avoid}
-.doc-table.small{font-size:calc(var(--doc-fs) - 3pt)}.doc-table.small th,.doc-table.small td{height:auto}
+.doc-table.small{font-size:calc(var(--doc-fs) - 2pt)}.doc-table.small th,.doc-table.small td{height:auto}
 .doc-table.doc-ap td{vertical-align:top;height:36mm;padding:1.5mm 2.5mm}
 .doc-th-opt{display:block;font-weight:400;text-align:left;font-size:calc(var(--doc-fs) - 2pt)}
 .doc-two{display:grid;grid-template-columns:1fr 1fr;gap:10mm;margin-bottom:2mm}
-.doc-page.tight{font-size:calc(var(--doc-fs) - 2pt);padding-top:10mm;padding-bottom:10mm}
+.doc-page.tight{padding-top:10mm;padding-bottom:10mm}
 .doc-page.tight .doc-table th,.doc-page.tight .doc-table td{height:7mm}
-.doc-page.tight .doc-memo-head h1{font-size:26pt}
 .doc-sign{display:block;width:max-content;max-width:100%;margin:12mm 5mm 2mm auto;text-align:center;break-inside:avoid}
 .doc-sign p{margin:0;text-indent:0}
 .doc-sig-grid{display:grid;justify-content:center;column-gap:1.2mm;row-gap:1.8mm;white-space:nowrap;align-items:end}
@@ -686,7 +726,7 @@ export const documentCss = `
 .doc-table .doc-opt,.doc-sign-row .doc-opt{padding-left:6mm}.doc-table .doc-opt .doc-check,.doc-sign-row .doc-opt .doc-check{left:0}
 .doc-th-opt .doc-check{vertical-align:-.3mm}
 .doc-approve{margin-top:3mm;break-inside:avoid}.doc-approve>p{padding-left:16mm}
-.doc-note{margin-top:2mm!important;font-size:calc(var(--doc-fs) - 1pt)}
+.doc-note{margin-top:2mm!important}
 @media print{
  @page{size:A4 portrait;margin:0}
  body *{visibility:hidden!important}
