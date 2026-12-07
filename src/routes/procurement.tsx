@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { getLedgerExport } from "@/lib/ledger.functions";
-import { mapLedgerRows, parseCsv, type LedgerEntry } from "@/lib/ledger";
+import { analyzeLedgerRows, mapLedgerRows, parseCsv, type LedgerEntry } from "@/lib/ledger";
 import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
 import {
   addDaysIso,
@@ -109,8 +109,8 @@ function Field({ label, children, className = "" }: { label: string; children: R
 }
 
 function ProcurementPage() {
-  const [ledger, setLedger] = useState<{ status: "loading" | "ok" | "error"; entries: LedgerEntry[]; source: string; error: string }>({
-    status: "loading", entries: [], source: "", error: "",
+  const [ledger, setLedger] = useState<{ status: "loading" | "ok" | "error"; entries: LedgerEntry[]; source: string; error: string; rawCount: number; columns: string[]; sample: Record<string, unknown> | null }>({
+    status: "loading", entries: [], source: "", error: "", rawCount: 0, columns: [], sample: null,
   });
   const [kinds, setKinds] = usePersistent<Record<string, JobKind>>("bdmss.kinds.v1", {});
   const [jobs, setJobs] = usePersistent<Record<string, Job>>("bdmss.jobs.v1", {});
@@ -127,10 +127,10 @@ function ProcurementPage() {
     setLedger((s) => ({ ...s, status: "loading", error: "" }));
     try {
       const rows = await getLedgerExport({ data: { fiscalYear: fy } });
-      const entries = mapLedgerRows(rows);
-      setLedger({ status: "ok", entries, source: `ทะเบียนคู่จ่าย ปีงบประมาณ ${fy}`, error: "" });
+      const a = analyzeLedgerRows(rows);
+      setLedger({ status: "ok", entries: a.entries, source: `ทะเบียนคู่จ่าย ปีงบประมาณ ${fy}`, error: "", rawCount: a.rawCount, columns: a.columns, sample: a.sample });
     } catch (e) {
-      setLedger({ status: "error", entries: [], source: "", error: e instanceof Error ? e.message : String(e) });
+      setLedger({ status: "error", entries: [], source: "", error: e instanceof Error ? e.message : String(e), rawCount: 0, columns: [], sample: null });
     }
   }
   useEffect(() => { void load(fiscalYear); // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -145,13 +145,13 @@ function ProcurementPage() {
   async function importCsv(file: File) {
     try {
       const entries = mapLedgerRows(parseCsv(await file.text()));
-      setLedger({ status: "ok", entries, source: `ไฟล์ ${file.name}`, error: "" });
+      setLedger({ status: "ok", entries, source: `ไฟล์ ${file.name}`, error: "", rawCount: entries.length, columns: [], sample: null });
     } catch (e) {
       setLedger((s) => ({ ...s, status: "error", error: e instanceof Error ? e.message : String(e) }));
     }
   }
 
-  const kindOf = (e: LedgerEntry): JobKind => kinds[e.ref] ?? guessJobKind(e.description);
+  const kindOf = (e: LedgerEntry): JobKind => kinds[e.ref] ?? guessJobKind(`${e.typeText} ${e.description}`);
   const months = useMemo(
     () => Array.from(new Set(ledger.entries.map((e) => e.date.slice(0, 7)).filter(Boolean))).sort().reverse(),
     [ledger.entries],
@@ -264,6 +264,22 @@ function ProcurementPage() {
           <p className="text-xs text-muted-foreground">
             แหล่งข้อมูล: {ledger.source} · เฉพาะรายจ่าย {ledger.entries.length} รายการ · แสดง {rows.length} รายการ
           </p>
+        )}
+
+        {ledger.status === "ok" && ledger.entries.length === 0 && (
+          <Card className="border-amber-400/60">
+            <CardHeader><CardTitle className="text-base">ไม่พบรายการให้ทำเอกสาร</CardTitle></CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              {ledger.rawCount === 0 ? (
+                <p>ทะเบียนคู่จ่ายตอบกลับมา 0 แถวสำหรับปีงบประมาณ {fiscalYear} ลองเลือกปีงบประมาณอื่นในช่อง “ปีงบประมาณ” ด้านบน</p>
+              ) : (
+                <>
+                  <p>ได้ข้อมูล {ledger.rawCount} แถว แต่แปลงเป็นรายการไม่ได้ (ไม่มีเลข บค หรือจำนวนเงินเป็น 0) ส่งข้อความด้านล่างนี้ให้ผู้พัฒนาเพื่อปรับให้ตรง</p>
+                  <pre className="whitespace-pre-wrap rounded bg-muted p-3 text-xs">{`คอลัมน์: ${ledger.columns.join(", ")}\nตัวอย่าง: ${JSON.stringify(ledger.sample, null, 1)?.slice(0, 1200)}`}</pre>
+                </>
+              )}
+            </CardContent>
+          </Card>
         )}
 
         <div className="overflow-x-auto rounded-xl border bg-card">
