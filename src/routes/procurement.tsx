@@ -7,6 +7,10 @@ import {
   documentCss,
   documentTitles,
   renderDocument,
+  renderUtilityDocument,
+  utilityTitles,
+  type UtilData,
+  type UtilRow,
   type DocData,
   type DocItem,
   type Person,
@@ -24,6 +28,7 @@ import {
   formatMoney,
   formatThaiDate,
   guessJobKind,
+  thaiShortMonth,
   toIsoDate,
   type JobKind,
 } from "@/lib/procurement-utils";
@@ -53,7 +58,11 @@ type Settings = {
   head: Person;
   inspector: Person;
   requester: Person;
+  finance: Person;
+  director: Person;
 };
+
+type UtilJob = { docDate: string; docNo: string; rows: UtilRow[]; payerName: string; bank: string; budget: number; previous: number };
 
 const emptyVendor: Vendor = {
   name: "", address1: "", address2: "", phone: "", taxId: "",
@@ -72,6 +81,8 @@ const defaultSettings: Settings = {
   head: { name: "นางณัฐวรรณ ชัยนำ", pos: "หัวหน้าเจ้าหน้าที่" },
   inspector: { name: "", pos: "ครูชำนาญการ" },
   requester: { name: "", pos: "ครู" },
+  finance: { name: "ว่าที่ร้อยตรีหญิงอันธิกา ตาเจริญเมือง", pos: "ครูการเงิน" },
+  director: { name: "นายธนภูมิ ต๊ะสินธุ", pos: "ผู้อำนวยการโรงเรียน" },
 };
 
 function usePersistent<T>(key: string, initial: T) {
@@ -97,7 +108,7 @@ function usePersistent<T>(key: string, initial: T) {
   return [value, setValue] as const;
 }
 
-const kindLabel: Record<JobKind, string> = { buy: "จัดซื้อ", hire: "จัดจ้าง", unknown: "ยังไม่จัดประเภท" };
+const kindLabel: Record<JobKind, string> = { buy: "จัดซื้อ", hire: "จัดจ้าง", utility: "ค่าสาธารณูปโภค", unknown: "ยังไม่จัดประเภท" };
 
 function Field({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
   return (
@@ -114,7 +125,9 @@ function ProcurementPage() {
   });
   const [kinds, setKinds] = usePersistent<Record<string, JobKind>>("bdmss.kinds.v1", {});
   const [jobs, setJobs] = usePersistent<Record<string, Job>>("bdmss.jobs.v1", {});
-  const [settings, setSettings] = usePersistent<Settings>("bdmss.docsettings.v1", defaultSettings);
+  const [rawSettings, setSettings] = usePersistent<Settings>("bdmss.docsettings.v1", defaultSettings);
+  const settings: Settings = { ...defaultSettings, ...rawSettings };
+  const [utilJobs, setUtilJobs] = usePersistent<Record<string, UtilJob>>("bdmss.utiljobs.v1", {});
   const [search, setSearch] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | JobKind>("all");
   const [month, setMonth] = useState("all");
@@ -164,6 +177,36 @@ function ProcurementPage() {
   });
 
   const entry = ledger.entries.find((e) => e.ref === selected);
+
+  if (entry && kindOf(entry) === "utility") {
+    const lastUtil = Object.values(utilJobs).at(-1);
+    const uj: UtilJob = utilJobs[entry.ref] ?? {
+      docDate: entry.date || toIsoDate(new Date()),
+      docNo: "",
+      rows: [{ month: thaiShortMonth(entry.date), water: 0, electric: 0, internet: 0, misc: 0 }],
+      payerName: lastUtil?.payerName ?? "",
+      bank: lastUtil?.bank ?? "",
+      budget: lastUtil?.budget ?? 70000,
+      previous: 0,
+    };
+    return (
+      <AppShell>
+        <style>{documentCss + "@media screen{.doc-zoom{zoom:.8}}"}</style>
+        <UtilityEditor
+          entry={entry}
+          job={uj}
+          update={(patch) => setUtilJobs((all) => ({ ...all, [entry.ref]: { ...uj, ...patch } }))}
+          settings={settings}
+          printIdx={printIdx}
+          onPrint={(idx) => {
+            setPrintIdx(idx);
+            setTimeout(() => window.print(), 80);
+          }}
+          onBack={() => setSelected(null)}
+        />
+      </AppShell>
+    );
+  }
 
   if (entry) {
     const lastJob = Object.values(jobs).at(-1);
@@ -230,6 +273,7 @@ function ProcurementPage() {
                 <option value="all">ทั้งหมด</option>
                 <option value="buy">จัดซื้อ</option>
                 <option value="hire">จัดจ้าง</option>
+                <option value="utility">ค่าสาธารณูปโภค</option>
                 <option value="unknown">ยังไม่จัดประเภท</option>
               </select>
             </Field>
@@ -301,6 +345,7 @@ function ProcurementPage() {
                         <option value="unknown">{kindLabel.unknown}</option>
                         <option value="buy">{kindLabel.buy}</option>
                         <option value="hire">{kindLabel.hire}</option>
+                        <option value="utility">{kindLabel.utility}</option>
                       </select>
                     </td>
                     <td className="p-3 text-right">
@@ -327,7 +372,7 @@ function ProcurementPage() {
 
 function SettingsForm({ settings, setSettings }: { settings: Settings; setSettings: (s: Settings) => void }) {
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setSettings({ ...settings, [k]: v });
-  const person = (k: "officer" | "head" | "inspector" | "requester", label: string) => (
+  const person = (k: "officer" | "head" | "inspector" | "requester" | "finance" | "director", label: string) => (
     <div className="grid grid-cols-2 gap-2">
       <Field label={`${label} (ชื่อ)`}><Input value={settings[k].name} onChange={(e) => set(k, { ...settings[k], name: e.target.value })} /></Field>
       <Field label="ตำแหน่ง"><Input value={settings[k].pos} onChange={(e) => set(k, { ...settings[k], pos: e.target.value })} /></Field>
@@ -345,6 +390,8 @@ function SettingsForm({ settings, setSettings }: { settings: Settings; setSettin
       {person("head", "หัวหน้าเจ้าหน้าที่")}
       {person("inspector", "ผู้ตรวจรับ (ค่าเริ่มต้น)")}
       {person("requester", "ผู้เบิก (ค่าเริ่มต้น)")}
+      {person("finance", "ครูการเงิน (ชุดสาธารณูปโภค)")}
+      {person("director", "ผู้อำนวยการ")}
     </div>
   );
 }
@@ -505,6 +552,110 @@ function Editor({
         <div className="doc-print-area doc-sheet">
           {documentTitles.map((_, i) => (
             <div key={i} className={printIdx !== null && printIdx !== i ? "doc-skip" : ""}>{renderDocument(i, data)}</div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UtilityEditor({
+  entry, job, update, settings, printIdx, onPrint, onBack,
+}: {
+  entry: LedgerEntry;
+  job: UtilJob;
+  update: (patch: Partial<UtilJob>) => void;
+  settings: Settings;
+  printIdx: number | null;
+  onPrint: (idx: number | null) => void;
+  onBack: () => void;
+}) {
+  const total = job.rows.reduce((s, r) => s + r.water + r.electric + r.internet + r.misc, 0);
+  const diff = Math.round((total - entry.amount) * 100) / 100;
+  const blocked = !job.payerName.trim() ? "กรอกชื่อผู้สำรองจ่ายก่อนพิมพ์" : diff !== 0 ? "ยอดรวมต้องเท่ากับยอดในทะเบียนคู่จ่าย" : "";
+  const setRow = (i: number, patch: Partial<UtilRow>) =>
+    update({ rows: job.rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)) });
+  const num = (v: string) => Number(v) || 0;
+
+  const data: UtilData = {
+    docDate: job.docDate,
+    docNo: job.docNo,
+    amount: entry.amount,
+    rows: job.rows,
+    payerName: job.payerName,
+    bank: job.bank,
+    budget: job.budget,
+    previous: job.previous,
+    finance: settings.finance,
+    director: settings.director,
+    school: settings.school,
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+      <div className="doc-skip flex flex-wrap items-center gap-3">
+        <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" /> กลับรายการ</Button>
+        <Badge variant="outline">{entry.ref}</Badge>
+        <Badge>ค่าสาธารณูปโภค</Badge>
+        <span className="font-semibold">{entry.description}</span>
+        <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
+      </div>
+
+      <Card className="doc-skip">
+        <CardHeader><CardTitle className="text-base">1) ยอดค่าสาธารณูปโภคแยกตามเดือน</CardTitle></CardHeader>
+        <CardContent className="space-y-2">
+          <div className="hidden grid-cols-[6rem_1fr_1fr_1fr_1fr_2.5rem] gap-2 text-xs text-muted-foreground md:grid">
+            <span>เดือน</span><span>ค่าน้ำประปา</span><span>ค่าไฟฟ้า</span><span>ค่าอินเทอร์เน็ต</span><span>เบ็ดเตล็ด</span><span />
+          </div>
+          {job.rows.map((r, i) => (
+            <div key={i} className="grid grid-cols-2 gap-2 md:grid-cols-[6rem_1fr_1fr_1fr_1fr_2.5rem]">
+              <Input placeholder="เดือน" value={r.month} onChange={(e) => setRow(i, { month: e.target.value })} />
+              <Input type="number" min={0} placeholder="น้ำประปา" value={r.water || ""} onChange={(e) => setRow(i, { water: num(e.target.value) })} />
+              <Input type="number" min={0} placeholder="ไฟฟ้า" value={r.electric || ""} onChange={(e) => setRow(i, { electric: num(e.target.value) })} />
+              <Input type="number" min={0} placeholder="อินเทอร์เน็ต" value={r.internet || ""} onChange={(e) => setRow(i, { internet: num(e.target.value) })} />
+              <Input type="number" min={0} placeholder="เบ็ดเตล็ด" value={r.misc || ""} onChange={(e) => setRow(i, { misc: num(e.target.value) })} />
+              <Button variant="ghost" size="icon" aria-label="ลบแถว" onClick={() => update({ rows: job.rows.filter((_, idx) => idx !== i) })}><Trash2 className="size-4" /></Button>
+            </div>
+          ))}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => update({ rows: [...job.rows, { month: "", water: 0, electric: 0, internet: 0, misc: 0 }] })}><Plus className="size-4" /> เพิ่มเดือน</Button>
+            <p className={`text-sm font-medium ${diff === 0 ? "text-emerald-600" : "text-destructive"}`}>
+              รวม {formatMoney(total)} บาท {diff === 0 ? "· ตรงกับทะเบียนคู่จ่าย" : `· ต่างจากทะเบียน ${formatMoney(diff)} บาท`}
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="doc-skip">
+        <CardHeader><CardTitle className="text-base">2) ผู้สำรองจ่ายและงบประมาณ</CardTitle></CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2">
+          <Field label="ผู้สำรองจ่าย (ชื่อ)"><Input value={job.payerName} onChange={(e) => update({ payerName: e.target.value })} /></Field>
+          <Field label="ธนาคาร สาขา เลขที่บัญชี"><Input value={job.bank} onChange={(e) => update({ bank: e.target.value })} placeholder="เช่น ธนาคารกรุงไทย สาขา... เลขที่บัญชี ..." /></Field>
+          <Field label="ได้รับงบประมาณ (บาท)"><Input type="number" min={0} value={job.budget} onChange={(e) => update({ budget: num(e.target.value) })} /></Field>
+          <Field label="เบิกครั้งก่อน (ยอดสะสมที่เบิกไปแล้ว บาท)"><Input type="number" min={0} value={job.previous} onChange={(e) => update({ previous: num(e.target.value) })} /></Field>
+          <Field label="วันที่ทำเอกสาร"><Input type="date" value={job.docDate} onChange={(e) => update({ docDate: e.target.value })} /></Field>
+          <Field label="ที่ (เลขหนังสือ)"><Input value={job.docNo} onChange={(e) => update({ docNo: e.target.value })} /></Field>
+          <p className="text-sm text-muted-foreground sm:col-span-2">
+            คงเหลือหลังเบิกครั้งนี้ = {formatMoney(job.budget - job.previous - entry.amount)} บาท (งบ − เบิกครั้งก่อน − เบิกครั้งนี้)
+          </p>
+        </CardContent>
+      </Card>
+
+      <div className="doc-skip sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur">
+        <Button size="lg" disabled={Boolean(blocked)} onClick={() => onPrint(null)}>
+          <Printer className="size-5" /> พิมพ์ทั้งชุด ({utilityTitles.length} หน้า)
+        </Button>
+        <select className="h-10 rounded-md border bg-background px-2 text-sm" disabled={Boolean(blocked)} value="" onChange={(e) => e.target.value !== "" && onPrint(Number(e.target.value))}>
+          <option value="">พิมพ์ทีละใบ...</option>
+          {utilityTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
+        </select>
+        <span className="text-sm text-muted-foreground">{blocked || "พร้อมพิมพ์ — ตรวจตัวอย่างด้านล่างก่อนได้"}</span>
+      </div>
+
+      <div className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3">
+        <div className="doc-print-area doc-sheet">
+          {utilityTitles.map((_, i) => (
+            <div key={i} className={printIdx !== null && printIdx !== i ? "doc-skip" : ""}>{renderUtilityDocument(i, data)}</div>
           ))}
         </div>
       </div>
