@@ -8,6 +8,7 @@ import {
   documentTitles,
   renderDocument,
   renderUtilityDocument,
+  printDocs,
   useDocFit,
   utilityTitles,
   type UtilData,
@@ -109,6 +110,10 @@ function usePersistent<T>(key: string, initial: T) {
   return [value, setValue] as const;
 }
 
+/** เจ้าหน้าที่การเงิน (ผู้สำรองจ่าย) — ตัวแรกเป็นค่าเริ่มต้น */
+const FINANCE_STAFF = ["ว่าที่ร้อยตรีหญิงอันธิกา ตาเจริญเมือง", "นายฐปนนท์ สีวิจี๋"] as const;
+const CUSTOM_PAYER = "__custom__";
+
 const kindLabel: Record<JobKind, string> = { buy: "จัดซื้อ", hire: "จัดจ้าง", utility: "ค่าสาธารณูปโภค", unknown: "ยังไม่จัดประเภท" };
 
 function Field({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
@@ -133,7 +138,6 @@ function ProcurementPage() {
   const [kindFilter, setKindFilter] = useState<"all" | JobKind>("all");
   const [month, setMonth] = useState("all");
   const [selected, setSelected] = useState<string | null>(null);
-  const [printIdx, setPrintIdx] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [fiscalYear, setFiscalYear] = useState(() => getThaiFiscalYear(new Date()));
 
@@ -149,12 +153,6 @@ function ProcurementPage() {
   }
   useEffect(() => { void load(fiscalYear); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fiscalYear]);
-
-  useEffect(() => {
-    const reset = () => setPrintIdx(null);
-    window.addEventListener("afterprint", reset);
-    return () => window.removeEventListener("afterprint", reset);
-  }, []);
 
   async function importCsv(file: File) {
     try {
@@ -181,15 +179,18 @@ function ProcurementPage() {
 
   if (entry && kindOf(entry) === "utility") {
     const lastUtil = Object.values(utilJobs).at(-1);
-    const uj: UtilJob = utilJobs[entry.ref] ?? {
+    const savedUj = utilJobs[entry.ref];
+    const baseUj: UtilJob = savedUj ?? {
       docDate: entry.date || toIsoDate(new Date()),
-      docNo: "",
+      docNo: entry.ref,
       rows: [{ month: thaiShortMonth(entry.date), water: 0, electric: 0, internet: 0, misc: 0 }],
-      payerName: lastUtil?.payerName ?? "",
+      payerName: lastUtil?.payerName?.trim() || FINANCE_STAFF[0],
       bank: lastUtil?.bank ?? "",
       budget: lastUtil?.budget ?? 70000,
       previous: 0,
     };
+    // งานที่บันทึกไว้แล้วแต่ยังว่าง: ใช้เลข บค จากทะเบียนเป็นเลขหนังสือ และอันธิกาเป็นผู้สำรองจ่ายเริ่มต้น
+    const uj: UtilJob = { ...baseUj, docNo: baseUj.docNo.trim() || entry.ref, payerName: baseUj.payerName === "" ? FINANCE_STAFF[0] : baseUj.payerName };
     return (
       <AppShell>
         <style>{documentCss + "@media screen{.doc-zoom{zoom:.8}}"}</style>
@@ -198,11 +199,6 @@ function ProcurementPage() {
           job={uj}
           update={(patch) => setUtilJobs((all) => ({ ...all, [entry.ref]: { ...uj, ...patch } }))}
           settings={settings}
-          printIdx={printIdx}
-          onPrint={(idx) => {
-            setPrintIdx(idx);
-            setTimeout(() => window.print(), 80);
-          }}
           onBack={() => setSelected(null)}
         />
       </AppShell>
@@ -235,11 +231,6 @@ function ProcurementPage() {
           update={update}
           jobs={jobs}
           settings={settings}
-          printIdx={printIdx}
-          onPrint={(idx) => {
-            setPrintIdx(idx);
-            setTimeout(() => window.print(), 80);
-          }}
           onBack={() => setSelected(null)}
         />
       </AppShell>
@@ -398,7 +389,7 @@ function SettingsForm({ settings, setSettings }: { settings: Settings; setSettin
 }
 
 function Editor({
-  entry, kind, job, update, jobs, settings, printIdx, onPrint, onBack,
+  entry, kind, job, update, jobs, settings, onBack,
 }: {
   entry: LedgerEntry;
   kind: JobKind;
@@ -406,11 +397,10 @@ function Editor({
   update: (patch: Partial<Job>) => void;
   jobs: Record<string, Job>;
   settings: Settings;
-  printIdx: number | null;
-  onPrint: (idx: number | null) => void;
   onBack: () => void;
 }) {
   const fitRef = useDocFit<HTMLDivElement>();
+  const printNow = (idx: number | null) => { if (fitRef.current) printDocs(fitRef.current, idx); };
   const catalog = useMemo(() => {
     const m = new Map<string, { unit: string; price: number }>();
     Object.values(jobs).forEach((j) => j.items.forEach((i) => i.name && m.set(i.name, { unit: i.unit, price: i.price })));
@@ -541,10 +531,10 @@ function Editor({
       </Card>
 
       <div className="doc-skip sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur">
-        <Button size="lg" onClick={() => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) { update({ done: true }); onPrint(null); } }}>
+        <Button size="lg" onClick={() => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) { update({ done: true }); printNow(null); } }}>
           <Printer className="size-5" /> พิมพ์ออกเครื่องพิมพ์ ({documentTitles.length} หน้า)
         </Button>
-        <select className="h-10 rounded-md border bg-background px-2 text-sm" value="" onChange={(e) => { if (e.target.value === "") return; if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) onPrint(Number(e.target.value)); }}>
+        <select className="h-10 rounded-md border bg-background px-2 text-sm" value="" onChange={(e) => { if (e.target.value === "") return; if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) printNow(Number(e.target.value)); e.target.value = ""; }}>
           <option value="">พิมพ์ทีละใบ...</option>
           {documentTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
         </select>
@@ -554,7 +544,13 @@ function Editor({
       <div className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3">
         <div ref={fitRef} className="doc-print-area doc-sheet">
           {documentTitles.map((_, i) => (
-            <div key={i} className={printIdx !== null && printIdx !== i ? "doc-skip" : ""}>{renderDocument(i, data)}</div>
+            <div key={i} data-doc={i}>
+              <div className="doc-skip mb-1 flex items-center justify-between gap-2 px-1">
+                <span className="text-xs text-muted-foreground">{i + 1}. {documentTitles[i]}</span>
+                <Button variant="outline" size="sm" onClick={() => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) printNow(i); }}><Printer className="size-4" /> พิมพ์ใบนี้</Button>
+              </div>
+              {renderDocument(i, data)}
+            </div>
           ))}
         </div>
       </div>
@@ -563,23 +559,23 @@ function Editor({
 }
 
 function UtilityEditor({
-  entry, job, update, settings, printIdx, onPrint, onBack,
+  entry, job, update, settings, onBack,
 }: {
   entry: LedgerEntry;
   job: UtilJob;
   update: (patch: Partial<UtilJob>) => void;
   settings: Settings;
-  printIdx: number | null;
-  onPrint: (idx: number | null) => void;
   onBack: () => void;
 }) {
   const fitRef = useDocFit<HTMLDivElement>();
+  const printNow = (idx: number | null) => { if (fitRef.current) printDocs(fitRef.current, idx); };
   const total = job.rows.reduce((s, r) => s + r.water + r.electric + r.internet + r.misc, 0);
   const diff = Math.round((total - entry.amount) * 100) / 100;
   const blocked = !job.payerName.trim() ? "กรอกชื่อผู้สำรองจ่ายก่อนพิมพ์" : diff !== 0 ? "ยอดรวมต้องเท่ากับยอดในทะเบียนคู่จ่าย" : "";
   const setRow = (i: number, patch: Partial<UtilRow>) =>
     update({ rows: job.rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)) });
   const num = (v: string) => Number(v) || 0;
+  const isStaffPayer = (FINANCE_STAFF as readonly string[]).includes(job.payerName);
 
   const data: UtilData = {
     ref: entry.ref,
@@ -634,12 +630,24 @@ function UtilityEditor({
       <Card className="doc-skip">
         <CardHeader><CardTitle className="text-base">2) ผู้สำรองจ่ายและงบประมาณ</CardTitle></CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
-          <Field label="ผู้สำรองจ่าย (ชื่อ)"><Input value={job.payerName} onChange={(e) => update({ payerName: e.target.value })} /></Field>
+          <Field label="ผู้สำรองจ่าย (ชื่อ)">
+            <select
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              value={isStaffPayer ? job.payerName : CUSTOM_PAYER}
+              onChange={(e) => update({ payerName: e.target.value === CUSTOM_PAYER ? " " : e.target.value })}
+            >
+              {FINANCE_STAFF.map((n) => <option key={n} value={n}>{n}</option>)}
+              <option value={CUSTOM_PAYER}>อื่น ๆ (พิมพ์ชื่อเอง)</option>
+            </select>
+            {!isStaffPayer && (
+              <Input className="mt-2" autoFocus placeholder="พิมพ์ชื่อผู้สำรองจ่าย" value={job.payerName.trimStart()} onChange={(e) => update({ payerName: e.target.value || " " })} />
+            )}
+          </Field>
           <Field label="ธนาคาร สาขา เลขที่บัญชี"><Input value={job.bank} onChange={(e) => update({ bank: e.target.value })} placeholder="เช่น ธนาคารกรุงไทย สาขา... เลขที่บัญชี ..." /></Field>
           <Field label="ได้รับงบประมาณ (บาท)"><Input type="number" min={0} value={job.budget} onChange={(e) => update({ budget: num(e.target.value) })} /></Field>
           <Field label="เบิกครั้งก่อน (ยอดสะสมที่เบิกไปแล้ว บาท)"><Input type="number" min={0} value={job.previous} onChange={(e) => update({ previous: num(e.target.value) })} /></Field>
           <Field label="วันที่ทำเอกสาร"><Input type="date" value={job.docDate} onChange={(e) => update({ docDate: e.target.value })} /></Field>
-          <Field label="ที่ (เลขหนังสือ)"><Input value={job.docNo} placeholder={`ดึงจากเลข บค อัตโนมัติ: ${entry.ref}`} onChange={(e) => update({ docNo: e.target.value })} /></Field>
+          <Field label="ที่ (เลขหนังสือ) — ดึงจากเลข บค ในทะเบียน"><Input value={job.docNo} placeholder={entry.ref} onChange={(e) => update({ docNo: e.target.value })} /></Field>
           <p className="text-sm text-muted-foreground sm:col-span-2">
             คงเหลือหลังเบิกครั้งนี้ = {formatMoney(job.budget - job.previous - entry.amount)} บาท (งบ − เบิกครั้งก่อน − เบิกครั้งนี้)
           </p>
@@ -647,10 +655,10 @@ function UtilityEditor({
       </Card>
 
       <div className="doc-skip sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur">
-        <Button size="lg" onClick={() => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) onPrint(null); }}>
+        <Button size="lg" onClick={() => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) printNow(null); }}>
           <Printer className="size-5" /> พิมพ์ออกเครื่องพิมพ์ ({utilityTitles.length} หน้า)
         </Button>
-        <select className="h-10 rounded-md border bg-background px-2 text-sm" value="" onChange={(e) => { if (e.target.value === "") return; if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) onPrint(Number(e.target.value)); }}>
+        <select className="h-10 rounded-md border bg-background px-2 text-sm" value="" onChange={(e) => { if (e.target.value === "") return; if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) printNow(Number(e.target.value)); e.target.value = ""; }}>
           <option value="">พิมพ์ทีละใบ...</option>
           {utilityTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
         </select>
@@ -660,7 +668,13 @@ function UtilityEditor({
       <div className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3">
         <div ref={fitRef} className="doc-print-area doc-sheet">
           {utilityTitles.map((_, i) => (
-            <div key={i} className={printIdx !== null && printIdx !== i ? "doc-skip" : ""}>{renderUtilityDocument(i, data)}</div>
+            <div key={i} data-doc={i}>
+              <div className="doc-skip mb-1 flex items-center justify-between gap-2 px-1">
+                <span className="text-xs text-muted-foreground">{i + 1}. {utilityTitles[i]}</span>
+                <Button variant="outline" size="sm" onClick={() => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) printNow(i); }}><Printer className="size-4" /> พิมพ์ใบนี้</Button>
+              </div>
+              {renderUtilityDocument(i, data)}
+            </div>
           ))}
         </div>
       </div>
