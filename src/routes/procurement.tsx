@@ -8,6 +8,7 @@ import {
   documentTitles,
   renderDocument,
   renderUtilityDocument,
+  useDocFit,
   utilityTitles,
   type UtilData,
   type UtilRow,
@@ -409,6 +410,7 @@ function Editor({
   onPrint: (idx: number | null) => void;
   onBack: () => void;
 }) {
+  const fitRef = useDocFit<HTMLDivElement>();
   const catalog = useMemo(() => {
     const m = new Map<string, { unit: string; price: number }>();
     Object.values(jobs).forEach((j) => j.items.forEach((i) => i.name && m.set(i.name, { unit: i.unit, price: i.price })));
@@ -539,18 +541,18 @@ function Editor({
       </Card>
 
       <div className="doc-skip sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur">
-        <Button size="lg" disabled={Boolean(blocked)} onClick={() => { update({ done: true }); onPrint(null); }}>
-          <Printer className="size-5" /> พิมพ์ทั้งชุด ({documentTitles.length} หน้า)
+        <Button size="lg" onClick={() => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) { update({ done: true }); onPrint(null); } }}>
+          <Printer className="size-5" /> พิมพ์ออกเครื่องพิมพ์ ({documentTitles.length} หน้า)
         </Button>
-        <select className="h-10 rounded-md border bg-background px-2 text-sm" disabled={Boolean(blocked)} value="" onChange={(e) => e.target.value !== "" && onPrint(Number(e.target.value))}>
+        <select className="h-10 rounded-md border bg-background px-2 text-sm" value="" onChange={(e) => { if (e.target.value === "") return; if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) onPrint(Number(e.target.value)); }}>
           <option value="">พิมพ์ทีละใบ...</option>
           {documentTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
         </select>
-        <span className="text-sm text-muted-foreground">{blocked || "พร้อมพิมพ์ — ตรวจตัวอย่างด้านล่างก่อนได้"}</span>
+        <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
       </div>
 
       <div className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3">
-        <div className="doc-print-area doc-sheet">
+        <div ref={fitRef} className="doc-print-area doc-sheet">
           {documentTitles.map((_, i) => (
             <div key={i} className={printIdx !== null && printIdx !== i ? "doc-skip" : ""}>{renderDocument(i, data)}</div>
           ))}
@@ -571,6 +573,7 @@ function UtilityEditor({
   onPrint: (idx: number | null) => void;
   onBack: () => void;
 }) {
+  const fitRef = useDocFit<HTMLDivElement>();
   const total = job.rows.reduce((s, r) => s + r.water + r.electric + r.internet + r.misc, 0);
   const diff = Math.round((total - entry.amount) * 100) / 100;
   const blocked = !job.payerName.trim() ? "กรอกชื่อผู้สำรองจ่ายก่อนพิมพ์" : diff !== 0 ? "ยอดรวมต้องเท่ากับยอดในทะเบียนคู่จ่าย" : "";
@@ -644,18 +647,18 @@ function UtilityEditor({
       </Card>
 
       <div className="doc-skip sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur">
-        <Button size="lg" disabled={Boolean(blocked)} onClick={() => onPrint(null)}>
-          <Printer className="size-5" /> พิมพ์ทั้งชุด ({utilityTitles.length} หน้า)
+        <Button size="lg" onClick={() => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) onPrint(null); }}>
+          <Printer className="size-5" /> พิมพ์ออกเครื่องพิมพ์ ({utilityTitles.length} หน้า)
         </Button>
-        <select className="h-10 rounded-md border bg-background px-2 text-sm" disabled={Boolean(blocked)} value="" onChange={(e) => e.target.value !== "" && onPrint(Number(e.target.value))}>
+        <select className="h-10 rounded-md border bg-background px-2 text-sm" value="" onChange={(e) => { if (e.target.value === "") return; if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) onPrint(Number(e.target.value)); }}>
           <option value="">พิมพ์ทีละใบ...</option>
           {utilityTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
         </select>
-        <span className="text-sm text-muted-foreground">{blocked || "พร้อมพิมพ์ — ตรวจตัวอย่างด้านล่างก่อนได้"}</span>
+        <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
       </div>
 
       <div className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3">
-        <div className="doc-print-area doc-sheet">
+        <div ref={fitRef} className="doc-print-area doc-sheet">
           {utilityTitles.map((_, i) => (
             <div key={i} className={printIdx !== null && printIdx !== i ? "doc-skip" : ""}>{renderUtilityDocument(i, data)}</div>
           ))}
