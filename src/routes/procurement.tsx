@@ -446,6 +446,7 @@ function Editor({
     vatIncluded: job.vatIncluded,
     officer: settings.officer,
     head: settings.head,
+    director: settings.director,
     inspector: job.inspector,
     requester: job.requester,
     school: settings.school,
@@ -578,6 +579,7 @@ function UtilityEditor({
   const num = (v: string) => Number(v) || 0;
 
   const data: UtilData = {
+    ref: entry.ref,
     docDate: job.docDate,
     docNo: job.docNo,
     amount: entry.amount,
@@ -634,7 +636,7 @@ function UtilityEditor({
           <Field label="ได้รับงบประมาณ (บาท)"><Input type="number" min={0} value={job.budget} onChange={(e) => update({ budget: num(e.target.value) })} /></Field>
           <Field label="เบิกครั้งก่อน (ยอดสะสมที่เบิกไปแล้ว บาท)"><Input type="number" min={0} value={job.previous} onChange={(e) => update({ previous: num(e.target.value) })} /></Field>
           <Field label="วันที่ทำเอกสาร"><Input type="date" value={job.docDate} onChange={(e) => update({ docDate: e.target.value })} /></Field>
-          <Field label="ที่ (เลขหนังสือ)"><Input value={job.docNo} onChange={(e) => update({ docNo: e.target.value })} /></Field>
+          <Field label="ที่ (เลขหนังสือ)"><Input value={job.docNo} placeholder={`ดึงจากเลข บค อัตโนมัติ: ${entry.ref}`} onChange={(e) => update({ docNo: e.target.value })} /></Field>
           <p className="text-sm text-muted-foreground sm:col-span-2">
             คงเหลือหลังเบิกครั้งนี้ = {formatMoney(job.budget - job.previous - entry.amount)} บาท (งบ − เบิกครั้งก่อน − เบิกครั้งนี้)
           </p>
