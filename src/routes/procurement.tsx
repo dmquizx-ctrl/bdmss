@@ -124,6 +124,24 @@ const SCHOOL_ACCOUNTS = [
 
 const kindLabel: Record<JobKind, string> = { buy: "จัดซื้อ", hire: "จัดจ้าง", utility: "ค่าสาธารณูปโภค", unknown: "ยังไม่จัดประเภท" };
 
+/** วัดความกว้างกล่องพรีวิว เพื่อซูมเอกสารให้พอดีจอ (ไม่ต้องเลื่อนซ้าย-ขวา) */
+function useBoxWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    ro.observe(el);
+    setW(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
+
+const PX_PER_MM = 96 / 25.4;
+type ZoomMode = "fit" | number;
+
 function Field({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
   return (
     <label className={`block space-y-1 ${className}`}>
@@ -411,7 +429,9 @@ function Editor({
 }) {
   const fitRef = useDocFit<HTMLDivElement>();
   const printNow = (idx: number | null) => { if (fitRef.current) printDocs(fitRef.current, idx); };
-  const [zoom, setZoom] = useState(1.25);
+  const [zoom, setZoom] = useState<ZoomMode>("fit");
+  const [boxRef, boxW] = useBoxWidth<HTMLDivElement>();
+  const scale = (mm: number) => (zoom === "fit" ? (boxW ? Math.max(0.5, Math.min(1.5, (boxW - 24) / (mm * PX_PER_MM))) : 1) : zoom);
   const catalog = useMemo(() => {
     const m = new Map<string, { unit: string; price: number }>();
     Object.values(jobs).forEach((j) => j.items.forEach((i) => i.name && m.set(i.name, { unit: i.unit, price: i.price })));
@@ -553,16 +573,17 @@ function Editor({
       </div>
 
       <div className="doc-skip flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-muted-foreground">ขนาดตัวอักษรในพรีวิว</span>
-        {[1, 1.25, 1.5, 1.75].map((z) => (
+        <span className="text-muted-foreground">ขนาดพรีวิว</span>
+        <Button size="sm" variant={zoom === "fit" ? "default" : "outline"} onClick={() => setZoom("fit")}>พอดีจอ</Button>
+        {[1, 1.25, 1.5].map((z) => (
           <Button key={z} size="sm" variant={zoom === z ? "default" : "outline"} onClick={() => setZoom(z)}>{Math.round(z * 100)}%</Button>
         ))}
       </div>
 
-      <div className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3" style={{ zoom }}>
+      <div ref={boxRef} className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3">
         <div ref={fitRef} className="doc-print-area doc-sheet">
           {documentTitles.map((_, i) => (
-            <div key={i} data-doc={i}>
+            <div key={i} data-doc={i} style={{ zoom: scale(210) }}>
               <div className="doc-skip mb-1 flex items-center justify-between gap-2 px-1">
                 <span className="text-xs text-muted-foreground">{i + 1}. {documentTitles[i]}</span>
                 <Button variant="outline" size="sm" onClick={() => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) printNow(i); }}><Printer className="size-4" /> พิมพ์ใบนี้</Button>
@@ -587,7 +608,9 @@ function UtilityEditor({
 }) {
   const fitRef = useDocFit<HTMLDivElement>();
   const printNow = (idx: number | null) => { if (fitRef.current) printDocs(fitRef.current, idx); };
-  const [zoom, setZoom] = useState(1.25);
+  const [zoom, setZoom] = useState<ZoomMode>("fit");
+  const [boxRef, boxW] = useBoxWidth<HTMLDivElement>();
+  const scale = (mm: number) => (zoom === "fit" ? (boxW ? Math.max(0.5, Math.min(1.5, (boxW - 24) / (mm * PX_PER_MM))) : 1) : zoom);
   const total = job.rows.reduce((s, r) => s + r.water + r.electric + r.internet + r.misc, 0);
   const diff = Math.round((total - entry.amount) * 100) / 100;
   const blocked = !job.payerName.trim() ? "กรอกชื่อผู้สำรองจ่ายก่อนพิมพ์" : diff !== 0 ? "ยอดรวมต้องเท่ากับยอดในทะเบียนคู่จ่าย" : "";
@@ -698,16 +721,17 @@ function UtilityEditor({
       </div>
 
       <div className="doc-skip flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-muted-foreground">ขนาดตัวอักษรในพรีวิว</span>
-        {[1, 1.25, 1.5, 1.75].map((z) => (
+        <span className="text-muted-foreground">ขนาดพรีวิว</span>
+        <Button size="sm" variant={zoom === "fit" ? "default" : "outline"} onClick={() => setZoom("fit")}>พอดีจอ</Button>
+        {[1, 1.25, 1.5].map((z) => (
           <Button key={z} size="sm" variant={zoom === z ? "default" : "outline"} onClick={() => setZoom(z)}>{Math.round(z * 100)}%</Button>
         ))}
       </div>
 
-      <div className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3" style={{ zoom }}>
+      <div ref={boxRef} className="doc-zoom overflow-x-auto rounded-xl bg-muted/50 p-3">
         <div ref={fitRef} className="doc-print-area doc-sheet">
           {utilityTitles.map((_, i) => (
-            <div key={i} data-doc={i}>
+            <div key={i} data-doc={i} style={{ zoom: scale(i === 1 ? 297 : 210) }}>
               <div className="doc-skip mb-1 flex items-center justify-between gap-2 px-1">
                 <span className="text-xs text-muted-foreground">{i + 1}. {utilityTitles[i]}</span>
                 <Button variant="outline" size="sm" onClick={() => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) printNow(i); }}><Printer className="size-4" /> พิมพ์ใบนี้</Button>
