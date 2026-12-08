@@ -153,6 +153,18 @@
   /* Sarabun ตัวเล็กกว่าฟอนต์ทั่วไปเล็กน้อย จึงขยายฐาน 1rem = 17px ให้อ่านสบาย */
   html {
     font-size: 17px;
+    overflow-x: hidden;
+  }
+
+  /* ซ่อนแถบเลื่อนทั้งระบบ (ยังเลื่อนด้วยลูกกลิ้งเมาส์/ทัชแพดได้ตามปกติ) */
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
   }
 
   body {
