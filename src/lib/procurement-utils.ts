@@ -97,3 +97,45 @@ export function defaultProjectName(description: string): string {
   const cleaned = description.replace(/^จ่ายเงิน/, "").trim();
   return cleaned || description;
 }
+
+/** ตัดคำนำหน้าที่ซ้ำกับถ้อยคำในแบบฟอร์ม เพื่อไม่ให้เกิด "เพื่อเพื่อ..." / "โครงการโครงการ..." */
+export function stripLead(s: string, lead: string): string {
+  return s.trim().replace(new RegExp(`^${lead}\\s*`), "");
+}
+
+/** "ทัศนศึกษา" -> "โครงการทัศนศึกษา" · ถ้าขึ้นต้นด้วย "โครงการ" หรือ "กิจกรรม" อยู่แล้วคงไว้ตามเดิม */
+export function projectLabel(project: string): string {
+  const p = project.trim();
+  if (!p) return "โครงการ";
+  return /^(โครงการ|กิจกรรม)/.test(p) ? p : `โครงการ${p}`;
+}
+
+/** "ต.ค." -> "ตุลาคม" (ชื่อเต็มหรือข้อความอื่นคืนค่าเดิม) */
+export function expandThaiMonth(name: string): string {
+  const t = name.trim();
+  const i = thaiShortMonths.findIndex((m) => m === t || m.replace(/\./g, "") === t);
+  return (i >= 0 ? thaiMonths[i] : undefined) ?? t;
+}
+
+/**
+ * รวมชื่อเดือนเป็นประโยคอ่านง่าย เช่น ["ต.ค.","พ.ย."] -> "ตุลาคมและพฤศจิกายน พ.ศ. 2569"
+ * ปีคิดจากวันที่ทำเอกสาร (เดือนที่อยู่หลังเดือนของเอกสารถือเป็นปีก่อนหน้า) · ถ้าข้ามปีหรืออ่านเดือนไม่ออกจะไม่ใส่ปี
+ */
+export function thaiMonthsText(months: string[], docIso = ""): string {
+  const full = months.map(expandThaiMonth).filter(Boolean);
+  if (full.length === 0) return "";
+  const last = full[full.length - 1] ?? "";
+  const list = full.length === 1 ? last : `${full.slice(0, -1).join(" ")}${full.length === 2 ? "" : " "}และ${last}`;
+  const doc = parseIsoDate(docIso);
+  const idx = full.map((m) => thaiMonths.indexOf(m));
+  if (!doc || idx.some((i) => i < 0)) return list;
+  const years = new Set(idx.map((i) => doc.getFullYear() + (i > doc.getMonth() ? -1 : 0)));
+  const [year] = [...years];
+  return years.size === 1 && year !== undefined ? `${list} พ.ศ. ${year + 543}` : list;
+}
+
+/** จำนวนฉบับหลักฐานการขอเบิกค่าสาธารณูปโภค: เดือนละ 2 ฉบับ (1 เดือน = 2, 2 เดือน = 4) */
+export const EVIDENCE_PER_MONTH = 2;
+export function evidenceCountFor(monthRows: number): number {
+  return Math.max(1, monthRows) * EVIDENCE_PER_MONTH;
+}
