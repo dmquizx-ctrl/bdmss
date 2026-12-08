@@ -33,7 +33,7 @@ const ACCENT_HOVER = "#115e59";
 
 function LoginPage() {
   const navigate = useNavigate();
-  const [username, setUsername] = useState("admin");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -96,7 +96,7 @@ function LoginPage() {
               id="username"
               name="username"
               type="text"
-              autoComplete="username"
+              autoComplete="off"
               placeholder="กรุณาใส่ชื่อผู้ใช้"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
