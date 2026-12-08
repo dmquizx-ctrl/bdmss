@@ -580,7 +580,7 @@ function UtilRequestMemo({ u }: { u: UtilData }) {
       </p>
       <p className="item nj">แผนงาน การจัดการศึกษาขั้นพื้นฐาน งาน/โครงการ {plan(u.projectName) || ".................."}</p>
       <p className="item nj">หมวด เงินอุดหนุน รายการ ค่าสาธารณูปโภค (งบค่าใช้จ่ายรายหัวนักเรียน)</p>
-      <p className="item nj">ได้รับจัดสรรงบประมาณ {formatMoney(u.budget)} บาท อนุมัติเงินประจำงวด ............................ บาท</p>
+      <p className="item nj">ได้รับจัดสรรงบประมาณ {formatMoney(u.budget)} บาท</p>
       <p className="item nj">เบิกครั้งก่อน {formatMoney(u.previous)} บาท เบิกครั้งนี้ {amt} บาท ({thaiBahtText(u.amount)}) คงเหลือ {formatMoney(remaining)} บาท</p>
       <p className="indent">
         เจ้าหน้าที่การเงินได้ตรวจสอบหลักฐานแล้ว เห็นว่าถูกต้องครบถ้วน และเป็นไปตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ
