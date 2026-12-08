@@ -328,7 +328,7 @@ function ProcurementPage() {
             <CardContent className="space-y-2 text-sm">
               <pre className="whitespace-pre-wrap rounded bg-muted p-3 text-xs">{ledger.error}</pre>
               <p>
-                ตรวจว่าตั้ง Secret ชื่อ <code>LEDGER_EXPORT_API_KEY</code> แล้ว และค่าถูกต้อง
+                ตรวจว่าตั้ง Secret ชื่อ <code>FINANCE_EXPORT_API_KEY</code> แล้ว และค่าถูกต้อง
                 ระหว่างนี้ใช้ปุ่ม “นำเข้า CSV” ที่ export จากทะเบียนคู่จ่ายแทนได้
               </p>
             </CardContent>
