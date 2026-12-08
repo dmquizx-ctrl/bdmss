@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { matchByAmount, splitUtilityItems, utilityRequests, type BudgetRequest, type UtilAmounts } from "@/lib/budget-items";
+import { matchByAmount, splitByMonth, utilityRequests, type BudgetRequest } from "@/lib/budget-items";
+import type { UtilRow } from "@/components/procurement/documents";
 import { getBudgetRequests } from "@/lib/budget.functions";
 import { formatMoney, formatThaiDate } from "@/lib/procurement-utils";
 
 /** ดึงรายการย่อยจากระบบงบประมาณ: เติมให้เองเมื่อตารางยังว่างและยอดตรงกันใบเดียว นอกนั้นให้เลือกเอง */
 export function BudgetFill({
-  fiscalYear, amount, empty, onFill,
+  fiscalYear, amount, month, empty, onFill,
 }: {
   fiscalYear: number;
   amount: number;
+  month: string;
   empty: boolean;
-  onFill: (amounts: UtilAmounts) => void;
+  onFill: (rows: UtilRow[]) => void;
 }) {
   const [state, setState] = useState<{ requests: BudgetRequest[] | null; error: string }>({ requests: null, error: "" });
   const filled = useRef(false);
@@ -32,8 +34,8 @@ export function BudgetFill({
     const [first, ...rest] = matchByAmount(state.requests, amount);
     if (!first || rest.length) return;
     filled.current = true;
-    onFill(splitUtilityItems(first.items));
-  }, [state.requests, amount, empty, onFill]);
+    onFill(splitByMonth(first.items, month));
+  }, [state.requests, amount, month, empty, onFill]);
 
   if (state.error) return <p className="text-sm text-destructive">ดึงรายการย่อยไม่ได้: {state.error}</p>;
   if (!state.requests) return <p className="text-sm text-muted-foreground">กำลังดึงรายการย่อยจากระบบงบประมาณ...</p>;
@@ -48,7 +50,7 @@ export function BudgetFill({
         {matches.length ? "คำขอในระบบงบประมาณที่ยอดตรงกัน" : "ไม่มีคำขอที่ยอดตรงกัน เลือกเองได้ (ตรวจยอดอีกครั้ง)"}
       </p>
       {choices.map((r) => (
-        <Button key={r.id} type="button" variant="outline" size="sm" className="h-auto whitespace-normal text-left" onClick={() => onFill(splitUtilityItems(r.items))}>
+        <Button key={r.id} type="button" variant="outline" size="sm" className="h-auto whitespace-normal text-left" onClick={() => onFill(splitByMonth(r.items, month))}>
           ใช้รายการย่อย: {formatThaiDate(r.date)} · {r.description} · {formatMoney(r.amount)}
         </Button>
       ))}
