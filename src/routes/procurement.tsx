@@ -18,6 +18,7 @@ import {
   type Person,
 } from "@/components/procurement/documents";
 import { BudgetFill } from "@/components/procurement/budget-fill";
+import { getUtilityBudget, type UtilityBudget } from "@/lib/budget.functions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -647,6 +648,26 @@ function UtilityEditor({
   const isKnownBank = SCHOOL_ACCOUNTS.some((a) => a.text === job.bank);
   const isStaffPayer = (FINANCE_STAFF as readonly string[]).includes(job.payerName);
 
+  const [remoteBudget, setRemoteBudget] = useState<{ state: "loading" | "ok" | "error"; info?: UtilityBudget; error?: string }>({ state: "loading" });
+  const budgetApplied = useRef(false);
+  const fiscalYear = entry.date ? getThaiFiscalYear(new Date(entry.date)) : 0;
+  useEffect(() => {
+    if (!fiscalYear) return;
+    let alive = true;
+    budgetApplied.current = false;
+    setRemoteBudget({ state: "loading" });
+    getUtilityBudget({ data: { fiscalYear } })
+      .then((info) => { if (alive) setRemoteBudget({ state: "ok", info }); })
+      .catch((e) => { if (alive) setRemoteBudget({ state: "error", error: e instanceof Error ? e.message : String(e) }); });
+    return () => { alive = false; };
+  }, [fiscalYear, entry.ref]);
+  useEffect(() => {
+    const amt = remoteBudget.info?.amount;
+    if (remoteBudget.state !== "ok" || amt == null || budgetApplied.current) return;
+    budgetApplied.current = true;
+    if (amt !== job.budget) update({ budget: amt });
+  }, [remoteBudget]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const data: UtilData = {
     ref: entry.ref,
     docDate: job.docDate,
@@ -737,7 +758,15 @@ function UtilityEditor({
               <Input className="mt-2" autoFocus placeholder="เช่น ธนาคารกรุงไทย สาขา... เลขที่บัญชี ..." value={job.bank.trimStart()} onChange={(e) => update({ bank: e.target.value || " " })} />
             )}
           </Field>
-          <Field label="ได้รับงบประมาณ (บาท)"><Input type="number" min={0} value={job.budget} onChange={(e) => update({ budget: num(e.target.value) })} /></Field>
+          <Field label="ได้รับงบประมาณ (บาท)">
+            <Input type="number" min={0} value={job.budget} onChange={(e) => update({ budget: num(e.target.value) })} />
+            <p className={`mt-1 text-xs ${remoteBudget.info?.amount != null ? "text-emerald-600" : "text-muted-foreground"}`}>
+              {remoteBudget.state === "loading" && "กำลังดึงงบจากระบบงบประมาณ..."}
+              {remoteBudget.state === "error" && `ดึงงบไม่ได้ (${remoteBudget.error}) ใช้ค่าที่กรอกเอง`}
+              {remoteBudget.state === "ok" && remoteBudget.info?.amount != null && `ดึงจากระบบงบประมาณ: ${remoteBudget.info.source} · ${formatMoney(remoteBudget.info.amount)} บาท`}
+              {remoteBudget.state === "ok" && remoteBudget.info?.amount == null && `ระบบงบประมาณยังไม่ส่งยอดงบโครงการมา (ข้อมูลที่ได้มีเฉพาะ: ${remoteBudget.info?.keys.join(", ") || "-"}) ใช้ค่าที่กรอกเอง`}
+            </p>
+          </Field>
           <div className="rounded-lg border bg-muted/30 p-3 sm:col-span-2">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold">เบิกค่าสาธารณูปโภคไปแล้ว (จากทะเบียนคู่จ่าย แยกตามเดือน)</span>
