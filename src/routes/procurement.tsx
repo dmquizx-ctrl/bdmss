@@ -682,6 +682,7 @@ function UtilityEditor({
               amount={entry.amount}
               month={thaiShortMonth(entry.date)}
               empty={job.rows.every((r) => !(r.water || r.electric || r.internet || r.misc))}
+              rows={job.rows}
               onFill={(rows) => update({ rows })}
             />
           )}
