@@ -19,8 +19,8 @@ type Row = Record<string, unknown>;
 const norm = (s: string) => s.toLowerCase().replace(/[\s_\-./]/g, "");
 
 const candidates = {
-  ref: ["voucherref", "paymentno", "payno", "paymentref", "payref", "refno", "ref", "bkno", "bkref", "bknumber", "bk", "voucherno", "docno", "requestno", "requestnumber", "number", "no", "code", "เลขที่จ่าย", "เลขที่", "เลขบค", "บค"],
-  date: ["paymentdate", "paiddate", "date", "requestdate", "entrydate", "docdate", "transactiondate", "paydate", "createdat", "วันที่"],
+  ref: ["vouchernumber", "voucherref", "paymentno", "payno", "paymentref", "payref", "refno", "ref", "bkno", "bkref", "bknumber", "bk", "voucherno", "docno", "requestno", "requestnumber", "number", "no", "code", "เลขที่จ่าย", "เลขที่", "เลขบค", "บค"],
+  date: ["voucherdate", "paymentdate", "paiddate", "date", "requestdate", "entrydate", "docdate", "transactiondate", "paydate", "createdat", "วันที่"],
   description: ["description", "purpose", "projectname", "project", "activity", "detail", "details", "title", "item", "name", "note", "รายการ", "รายละเอียด"],
   amount: ["amount", "total", "value", "price", "จำนวนเงิน", "ยอดเงิน"],
   type: ["type", "kind", "direction", "entrytype", "flow", "txtype", "ประเภท"],
