@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 
-import { formatMoney, formatThaiDate, parseIsoDate, thaiBahtText } from "@/lib/procurement-utils";
+import { formatMoney, formatThaiDate, parseIsoDate, projectLabel, stripLead, thaiBahtText, thaiMonthsText } from "@/lib/procurement-utils";
 
 export type DocItem = { name: string; qty: number; unit: string; price: number };
 export type Person = { name: string; pos: string };
@@ -33,8 +33,6 @@ export type DocData = {
 const dots = (s: string | number | undefined, fallback = "..........") =>
   s === undefined || s === "" ? fallback : String(s);
 
-/** ตัดคำนำหน้าที่ซ้ำกับถ้อยคำในแบบฟอร์ม เพื่อไม่ให้เกิด "เพื่อเพื่อ..." */
-const stripLead = (s: string, lead: string) => s.trim().replace(new RegExp(`^${lead}\\s*`), "");
 const plan = (project: string) => stripLead(project, "โครงการ");
 const purposeText = (p: string) => stripLead(p, "เพื่อ") || "ดำเนินกิจกรรมของโรงเรียน";
 const person = (p: Person) => dots(p.name, "...................................");
@@ -246,7 +244,7 @@ function PurchaseRequest({ d }: { d: DocData }) {
     <MemoOf d={d} subject={`รายงานขอซื้อพัสดุ ${d.project}`} to={`ผู้อำนวยการ${d.school.name}`}>
       <p className="indent">
         ด้วย{d.school.name}มีความประสงค์จะจัดซื้อพัสดุ จำนวน {d.items.length} รายการ เพื่อ{why}
-        {" "}ซึ่งได้รับอนุมัติเงินจากแผนงาน งาน/โครงการ{plan(d.project)} เป็นเงิน {amt} บาท ({text})
+        {" "}ซึ่งได้รับอนุมัติเงินจากแผนงาน การจัดการศึกษาขั้นพื้นฐาน งาน/โครงการ {plan(d.project)} เป็นเงิน {amt} บาท ({text})
         รายละเอียดปรากฏตามเอกสารแนบท้ายบันทึกข้อความนี้
       </p>
       <p className="indent">
@@ -349,12 +347,12 @@ function Result({ d }: { d: DocData }) {
   return (
     <MemoOf d={d} subject="รายงานผลการพิจารณาและขออนุมัติสั่งซื้อ" to={`ผู้อำนวยการ${d.school.name}`}>
       <p className="indent">
-        ตามที่ผู้อำนวยการ{d.school.name}ได้เห็นชอบรายงานขอซื้อวัสดุอุปกรณ์ใน{d.project} เป็นเงิน {amt} บาท ({text})
+        ตามที่ผู้อำนวยการ{d.school.name}ได้เห็นชอบรายงานขอซื้อวัสดุอุปกรณ์สำหรับ{projectLabel(d.project)} เป็นเงิน {amt} บาท ({text})
         ตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 ข้อ 24 รายละเอียดปรากฏตามเอกสารแนบ นั้น
       </p>
       <p className="indent">
         เจ้าหน้าที่ได้เจรจาต่อรองราคากับ {dots(d.vendor.name)} ซึ่งประกอบอาชีพจำหน่ายพัสดุดังกล่าวโดยตรง ปรากฏว่าผู้ขายเสนอราคาเป็นเงิน {amt} บาท ({text})
-        จึงเห็นควรจัดซื้อจากผู้เสนอราคารายดังกล่าว ทั้งนี้ เป็นไปตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 ข้อ 79
+        จึงเห็นควรสั่งซื้อจากผู้ขายรายดังกล่าว ทั้งนี้ เป็นไปตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 ข้อ 79
       </p>
       <p className="indent">จึงเรียนมาเพื่อโปรดทราบและพิจารณา หากเห็นชอบโปรดดำเนินการ ดังนี้</p>
       <Opt on>
@@ -445,7 +443,7 @@ function PurchaseOrder({ d }: { d: DocData }) {
 function Inspection({ d }: { d: DocData }) {
   const amt = formatMoney(d.amount);
   const text = thaiBahtText(d.amount);
-  const what = `วัสดุ อุปกรณ์ ${d.project}`;
+  const what = `วัสดุอุปกรณ์สำหรับ${projectLabel(d.project)}`;
   return (
     <Page>
       <h1 className="center">ใบตรวจรับพัสดุ</h1>
@@ -537,6 +535,10 @@ export type UtilData = {
   docDate: string;
   /** เลขหนังสือที่พิมพ์เอง (ถ้าเว้นว่างจะใช้เลข บค) */
   docNo: string;
+  /** ชื่อโครงการที่ใส่ในบรรทัด "แผนงาน การจัดการศึกษาขั้นพื้นฐาน งาน/โครงการ ..." */
+  projectName: string;
+  /** จำนวนฉบับหลักฐานการขอเบิกที่แนบ (ค่าอัตโนมัติ = 2 ฉบับต่อเดือน หรือที่ผู้ใช้แก้เอง) */
+  evidenceCount: number;
   amount: number;
   rows: UtilRow[];
   payerName: string;
@@ -552,16 +554,17 @@ const district = "สำนักงานเขตพื้นที่กา�
 const money = (n: number) => (n ? formatMoney(n) : "");
 const rowTotal = (r: UtilRow) => r.water + r.electric + r.internet + r.misc;
 const utilNo = (u: UtilData) => u.docNo.trim() || u.ref;
-const monthsText = (rows: UtilRow[]) => {
-  const m = rows.map((r) => r.month.trim()).filter(Boolean);
-  if (m.length === 0) return "";
-  if (m.length === 1) return `ประจำเดือน ${m[0]}`;
-  return `ประจำเดือน ${m.slice(0, -1).join(" ")} และ ${m[m.length - 1]}`;
+/** "ประจำเดือนตุลาคมและพฤศจิกายน พ.ศ. 2569" (ว่างถ้ายังไม่ได้กรอกเดือน) */
+const monthsText = (u: UtilData) => {
+  const t = thaiMonthsText(u.rows.map((r) => r.month), u.docDate);
+  return t ? `ประจำเดือน${t}` : "";
 };
+const payerOf = (u: UtilData) => dots(u.payerName.trim(), "...................................");
 
 function UtilRequestMemo({ u }: { u: UtilData }) {
   const amt = formatMoney(u.amount);
   const remaining = u.budget - u.previous - u.amount;
+  const months = monthsText(u);
   return (
     <Memo
       school={schoolLine({ ...u.school })}
@@ -570,18 +573,20 @@ function UtilRequestMemo({ u }: { u: UtilData }) {
       subject="ขออนุมัติเบิกจ่ายเงินค่าสาธารณูปโภค"
       to={`ผู้อำนวยการ${u.school.name}`}
     >
-      <p className="doc-enc"><b>สิ่งที่ส่งมาด้วย</b> หลักฐานการขอเบิก จำนวน 2 ฉบับ</p>
+      <p className="doc-enc"><b>สิ่งที่ส่งมาด้วย</b> หลักฐานการขอเบิก จำนวน {u.evidenceCount} ฉบับ</p>
       <p className="indent">
-        ด้วย{u.school.name}ได้จัดส่งเอกสารและหลักฐานเพื่อขอเบิกเงินค่าสาธารณูปโภค {monthsText(u.rows)} โดยมีรายละเอียดทางการเงิน ดังนี้
+        ด้วย{payerOf(u)}ได้สำรองจ่ายค่าสาธารณูปโภคของ{u.school.name}{months ? ` ${months}` : ""} ไปก่อนแล้ว เป็นเงิน {amt} บาท ({thaiBahtText(u.amount)})
+        จึงขออนุมัติเบิกจ่ายเงินคืน ตามหลักฐานการขอเบิกที่แนบมาพร้อมนี้ จำนวน {u.evidenceCount} ฉบับ โดยมีรายละเอียดทางการเงิน ดังนี้
       </p>
-      <p className="item nj">แผนงาน การจัดการศึกษาขั้นพื้นฐาน งาน/โครงการ ..................</p>
+      <p className="item nj">แผนงาน การจัดการศึกษาขั้นพื้นฐาน งาน/โครงการ {plan(u.projectName) || ".................."}</p>
       <p className="item nj">หมวด เงินอุดหนุน รายการ ค่าสาธารณูปโภค (งบค่าใช้จ่ายรายหัวนักเรียน)</p>
       <p className="item nj">ได้รับจัดสรรงบประมาณ {formatMoney(u.budget)} บาท อนุมัติเงินประจำงวด ............................ บาท</p>
       <p className="item nj">เบิกครั้งก่อน {formatMoney(u.previous)} บาท เบิกครั้งนี้ {amt} บาท ({thaiBahtText(u.amount)}) คงเหลือ {formatMoney(remaining)} บาท</p>
       <p className="indent">
-        ทั้งนี้ ได้ตรวจสอบแล้วว่าถูกต้อง และเป็นไปตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 และที่แก้ไขเพิ่มเติม
+        เจ้าหน้าที่การเงินได้ตรวจสอบหลักฐานแล้ว เห็นว่าถูกต้องครบถ้วน และเป็นไปตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ
+        พ.ศ. 2560 และที่แก้ไขเพิ่มเติม
       </p>
-      <p className="indent">จึงเรียนมาเพื่อโปรดทราบและพิจารณาดำเนินการ</p>
+      <p className="indent">จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ</p>
       <Sign label="เจ้าหน้าที่การเงิน" p={u.finance} date={u.docDate} />
       <Approve title="ความเห็นของผู้อำนวยการ">
         <Opt>อนุมัติให้เบิกจ่ายตามเสนอ</Opt>
@@ -639,10 +644,10 @@ function UtilApproval({ u }: { u: UtilData }) {
       <p className="right">เลขที่ {utilNo(u)}</p>
       <p className="right">วันที่ {formatThaiDate(u.docDate)}</p>
       <p className="indent">
-        ข้าพเจ้า {dots(u.payerName, "...................................")} ขออนุมัติเบิกเงินค่าสาธารณูปโภค เป็นเงิน {amt} บาท ({thaiBahtText(u.amount)})
-        เนื่องจากข้าพเจ้าได้สำรองจ่ายเงินส่วนตัวไปก่อนแล้ว
+        ข้าพเจ้า {payerOf(u)} ได้สำรองจ่ายเงินส่วนตัวเป็นค่าสาธารณูปโภคของ{u.school.name}{monthsText(u) ? ` ${monthsText(u)}` : ""} ไปก่อนแล้ว เป็นเงิน {amt} บาท ({thaiBahtText(u.amount)})
+        จึงขออนุมัติเบิกเงินคืนจากรายการค่าสาธารณูปโภค ตามหลักฐานการขอเบิกที่แนบ จำนวน {u.evidenceCount} ฉบับ
       </p>
-      <p className="indent">จึงเรียนมาเพื่อโปรดอนุมัติ</p>
+      <p className="indent">จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ</p>
       <Sign label="ผู้ขอเบิก" p={{ name: u.payerName, pos: "" }} date={u.docDate} />
       <table className="doc-table doc-ap">
         <tbody>
