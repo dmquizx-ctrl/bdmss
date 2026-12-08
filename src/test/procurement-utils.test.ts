@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { mapLedgerRows, parseCsv } from "@/lib/ledger";
-import { addDaysIso, formatThaiDate, guessJobKind, thaiBahtText } from "@/lib/procurement-utils";
+import { addDaysIso, evidenceCountFor, formatThaiDate, guessJobKind, projectLabel, thaiBahtText, thaiMonthsText } from "@/lib/procurement-utils";
 
 describe("procurement utils", () => {
   it("reads baht amounts in Thai", () => {
@@ -20,6 +20,26 @@ describe("procurement utils", () => {
     expect(guessJobKind("ซื้อวัสดุสำนักงาน")).toBe("buy");
     expect(guessJobKind("จ้างซ่อมแอร์")).toBe("hire");
     expect(guessJobKind("จ่ายเงินโครงการทัศนศึกษา")).toBe("unknown");
+  });
+});
+
+describe("ชุดเอกสารสาธารณูปโภค", () => {
+  it("หลักฐานเดือนละ 2 ฉบับ", () => {
+    expect(evidenceCountFor(1)).toBe(2);
+    expect(evidenceCountFor(2)).toBe(4);
+    expect(evidenceCountFor(0)).toBe(2);
+  });
+  it("เรียบเรียงชื่อเดือนและปี พ.ศ.", () => {
+    expect(thaiMonthsText(["พ.ย."], "2026-12-08")).toBe("พฤศจิกายน พ.ศ. 2569");
+    expect(thaiMonthsText(["ต.ค.", "พ.ย."], "2026-12-08")).toBe("ตุลาคมและพฤศจิกายน พ.ศ. 2569");
+    expect(thaiMonthsText(["ต.ค.", "พ.ย.", "ธ.ค."], "2026-12-08")).toBe("ตุลาคม พฤศจิกายน และธันวาคม พ.ศ. 2569");
+    expect(thaiMonthsText(["ธ.ค.", "ม.ค."], "2027-01-10")).toBe("ธันวาคมและมกราคม");
+    expect(thaiMonthsText([""], "2026-12-08")).toBe("");
+  });
+  it("ใส่คำว่าโครงการให้พอดี ไม่ซ้ำ", () => {
+    expect(projectLabel("ทัศนศึกษา")).toBe("โครงการทัศนศึกษา");
+    expect(projectLabel("โครงการทัศนศึกษา")).toBe("โครงการทัศนศึกษา");
+    expect(projectLabel("")).toBe("โครงการ");
   });
 });
 
