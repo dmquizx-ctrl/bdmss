@@ -153,7 +153,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </SidebarFooter>
       </Sidebar>
 
-      <SidebarInset className="min-h-svh bg-background">
+      <SidebarInset className="min-h-svh min-w-0 overflow-x-hidden bg-background">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border/70 bg-background/90 px-4 backdrop-blur-md md:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <SidebarTrigger aria-label="ย่อหรือขยายเมนู" />
@@ -183,7 +183,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 px-4 pb-24 pt-6 md:px-8 md:pb-8 md:pt-8">
+        <div className="min-h-0 min-w-0 flex-1 px-4 pb-24 pt-6 md:px-8 md:pb-8 md:pt-8">
           {children}
         </div>
         <nav
