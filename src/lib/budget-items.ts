@@ -33,3 +33,41 @@ export function utilityRequests(requests: BudgetRequest[]): BudgetRequest[] {
 export function matchByAmount(requests: BudgetRequest[], amount: number): BudgetRequest[] {
   return utilityRequests(requests).filter((r) => satang(r.amount) === satang(amount));
 }
+
+const MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+const FULL_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+
+/** เดือนที่เขียนไว้ในชื่อรายการ เช่น "ค่าไฟฟ้า ต.ค." หรือ "ค่าไฟฟ้า ตุลาคม" (ไม่มีคืน "") */
+function monthInName(name: string): string {
+  const i = MONTHS.findIndex((m, n) => name.includes(m) || name.includes(FULL_MONTHS[n] ?? m));
+  return MONTHS[i] ?? "";
+}
+
+/**
+ * แยกเป็นแถวละเดือน
+ * - ชื่อรายการระบุเดือนครบทุกรายการ: จัดกลุ่มตามเดือนนั้น
+ * - ไม่ระบุ: ค่าประเภทเดียวกันครั้งที่ 1 ลงแถวแรก ครั้งที่ 2 ลงแถวที่สอง (ตามลำดับที่บันทึก)
+ *   ถ้ามีแถวเดียวใช้ fallbackMonth ถ้าหลายแถวเว้นชื่อเดือนไว้ให้ผู้ใช้กรอก (ไม่เดาเอง)
+ */
+export function splitByMonth(items: BudgetItem[], fallbackMonth: string): (UtilAmounts & { month: string })[] {
+  const named = items.length > 0 && items.every((it) => monthInName(it.name));
+  const seen: Record<string, number> = {};
+  const groups = new Map<string, BudgetItem[]>();
+  for (const it of items) {
+    let key = monthInName(it.name);
+    if (!named) {
+      const s = splitUtilityItems([it]);
+      const kind = s.water ? "water" : s.electric ? "electric" : s.internet ? "internet" : "misc";
+      // เบ็ดเตล็ดไม่ใช้ตัดสินจำนวนเดือน รวมไว้แถวแรก
+      const n = kind === "misc" ? 0 : (seen[kind] ?? 0);
+      seen[kind] = n + 1;
+      key = String(n);
+    }
+    groups.set(key, [...(groups.get(key) ?? []), it]);
+  }
+  const single = groups.size === 1;
+  return [...groups].map(([key, group]) => ({
+    month: named ? key : single ? fallbackMonth : "",
+    ...splitUtilityItems(group),
+  }));
+}
