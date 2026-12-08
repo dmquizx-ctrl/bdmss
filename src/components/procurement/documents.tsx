@@ -1,6 +1,6 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type Ref } from "react";
 
-import { formatMoney, formatThaiDate, parseIsoDate, projectLabel, stripLead, thaiBahtText, thaiMonthsText } from "@/lib/procurement-utils";
+import { formatMoney, formatThaiDate, parseIsoDate, projectLabel, stripLead, thaiBahtText, thaiMonthsText, toThaiDigits } from "@/lib/procurement-utils";
 
 export type DocItem = { name: string; qty: number; unit: string; price: number };
 export type Person = { name: string; pos: string };
@@ -49,9 +49,9 @@ function dateParts(iso: string) {
 }
 
 /* ---------- องค์ประกอบพื้นฐานของแบบฟอร์ม ---------- */
-function Page({ children, tight, land }: { children: ReactNode; tight?: boolean; land?: boolean }) {
+function Page({ children, tight, land, memo, extra, innerRef }: { children: ReactNode; tight?: boolean; land?: boolean; memo?: boolean; extra?: string; innerRef?: Ref<HTMLElement> }) {
   return (
-    <section className={["doc-page", tight ? "tight" : "", land ? "land" : ""].filter(Boolean).join(" ")}>
+    <section ref={innerRef} className={["doc-page", tight ? "tight" : "", land ? "land" : "", memo ? "memo" : "", extra ?? ""].filter(Boolean).join(" ")}>
       <div className="doc-fit">{children}</div>
     </section>
   );
@@ -179,26 +179,43 @@ function Approve({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
-/** บันทึกข้อความตามระเบียบสำนักนายกรัฐมนตรีว่าด้วยงานสารบรรณ — ครุฑสูง 1.5 ซม. */
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+/** แปลงเลขอารบิกในข้อความทั้งหมดของกล่องนี้เป็นเลขไทย (หนังสือราชการใช้เลขไทย) */
+function applyThaiDigits(root: HTMLElement) {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = n.nodeValue ?? "";
+    const th = toThaiDigits(t);
+    if (th !== t) n.nodeValue = th;
+  }
+}
+
+/**
+ * บันทึกข้อความตามหนังสือสำนักนายกรัฐมนตรี ที่ นร 0106/ว 2019
+ *  - ครุฑสูง 1.5 ซม. · "บันทึกข้อความ" 29pt หนา · ส่วนราชการ/ที่/วันที่/เรื่อง หนา 20pt · เนื้อความ 16pt · เลขไทย
+ */
 function Memo({
   school, no, date, subject, to, children,
 }: { school: string; no: string; date: string; subject: string; to: string; children: ReactNode }) {
   const d = dateParts(date);
+  const ref = useRef<HTMLElement>(null);
+  useIsoLayoutEffect(() => { if (ref.current) applyThaiDigits(ref.current); });
   return (
-    <Page>
+    <Page memo innerRef={ref}>
       <div className="doc-memo-head">
         <img src="/doc-logo.jpg" alt="ตราครุฑ" className="doc-logo" />
         <h1>บันทึกข้อความ</h1>
       </div>
-      <p><b>ส่วนราชการ</b> {school}</p>
       <div className="doc-row">
-        <b>ที่</b><span className="grow" style={{ maxWidth: "78mm" }}>{no}</span>
-        <b>วันที่</b><span className="grow" style={{ maxWidth: "14mm", textAlign: "center" }}>{d.day}</span>
-        <b>เดือน</b><span className="grow" style={{ maxWidth: "34mm", textAlign: "center" }}>{d.month}</span>
-        <b>พ.ศ.</b><span className="grow" style={{ maxWidth: "20mm", textAlign: "center" }}>{d.year}</span>
+        <b className="doc-lbl">ส่วนราชการ</b><span className="grow">{school}</span>
       </div>
-      <p className="doc-subj"><b>เรื่อง</b> {subject}</p>
-      <p className="doc-to"><b>เรียน</b> {to}</p>
+      <div className="doc-row">
+        <b className="doc-lbl">ที่</b><span className="grow" style={{ flex: "0 0 62mm" }}>{no}</span>
+        <b className="doc-lbl">วันที่</b><span className="grow">{[d.day, d.month, d.year].filter(Boolean).join(" ")}</span>
+      </div>
+      <p className="doc-subj"><b className="doc-lbl">เรื่อง</b> {subject}</p>
+      <p className="doc-to">เรียน {to}</p>
       <div className="doc-body">{children}</div>
     </Page>
   );
@@ -601,15 +618,15 @@ function UtilEvidence({ u }: { u: UtilData }) {
   const sum = (f: (r: UtilRow) => number) => u.rows.reduce((s, r) => s + f(r), 0);
   const schoolShort = u.school.name.replace(/^โรงเรียน/, "");
   return (
-    <Page land>
+    <Page land extra="util-ev">
       <p className="center"><b>ค่าสาธารณูปโภค แผนงบประมาณเงินอุดหนุนค่าใช้จ่ายรายหัวนักเรียนระดับประถมศึกษา</b></p>
       <p className="center"><b>{u.school.name} {district}</b></p>
       <table className="doc-table small">
         <thead>
           <tr>
-            <th style={{ width: "5%" }}>ที่</th><th>โรงเรียน</th><th style={{ width: "7%" }}>เดือน</th>
-            <th>ค่าน้ำประปา</th><th>ค่าไฟฟ้า</th><th>ค่าอินเทอร์เน็ต</th><th>ค่าใช้จ่ายเบ็ดเตล็ด</th>
-            <th>รวม</th><th style={{ width: "17%" }}>ผู้สำรองจ่าย</th><th style={{ width: "22%" }}>เลขที่บัญชี</th>
+            <th style={{ width: "4%" }}>ที่</th><th style={{ width: "11%" }}>โรงเรียน</th><th style={{ width: "7%" }}>เดือน</th>
+            <th style={{ width: "9%" }}>ค่าน้ำประปา</th><th style={{ width: "9%" }}>ค่าไฟฟ้า</th><th style={{ width: "9%" }}>ค่าอินเทอร์เน็ต</th><th style={{ width: "9%" }}>ค่าใช้จ่ายเบ็ดเตล็ด</th>
+            <th style={{ width: "10%" }}>รวม</th><th style={{ width: "14%" }}>ผู้สำรองจ่าย</th><th style={{ width: "18%" }}>เลขที่บัญชี</th>
           </tr>
         </thead>
         <tbody>
@@ -623,7 +640,7 @@ function UtilEvidence({ u }: { u: UtilData }) {
               {i === 0 ? <td rowSpan={u.rows.length}>{u.bank}</td> : null}
             </tr>
           ))}
-          <tr>
+          <tr className="doc-total">
             <td colSpan={3} className="center"><b>รวม</b></td>
             <td className="right">{money(sum((r) => r.water))}</td><td className="right">{money(sum((r) => r.electric))}</td>
             <td className="right">{money(sum((r) => r.internet))}</td><td className="right">{money(sum((r) => r.misc))}</td>
@@ -639,7 +656,7 @@ function UtilEvidence({ u }: { u: UtilData }) {
 function UtilApproval({ u }: { u: UtilData }) {
   const amt = formatMoney(u.amount);
   return (
-    <Page>
+    <Page extra="util-ap-page">
       <p className="center"><b>ใบขออนุมัติเบิกเงินค่าสาธารณูปโภค</b></p>
       <p className="right">เลขที่ {utilNo(u)}</p>
       <p className="right">วันที่ {formatThaiDate(u.docDate)}</p>
@@ -653,16 +670,20 @@ function UtilApproval({ u }: { u: UtilData }) {
         <tbody>
           <tr>
             <td style={{ width: "50%" }}>
-              <p><b>ความเห็นเจ้าหน้าที่การเงิน</b></p>
-              <Opt on>เห็นควรอนุมัติให้จ่ายเงินจากรายการค่าสาธารณูปโภค เป็นเงิน {amt} บาท</Opt>
-              <Reason label="ไม่เห็นควร เนื่องจาก" />
-              <Sign label="เจ้าหน้าที่การเงิน" p={u.finance} />
+              <div className="doc-ap-cell">
+                <p><b>ความเห็นเจ้าหน้าที่การเงิน</b></p>
+                <Opt on>เห็นควรอนุมัติให้จ่ายเงินจากรายการค่าสาธารณูปโภค เป็นเงิน {amt} บาท</Opt>
+                <Reason label="ไม่เห็นควร เนื่องจาก" extra={3} />
+                <Sign label="เจ้าหน้าที่การเงิน" p={u.finance} />
+              </div>
             </td>
-            <td>
-              <p><b>ความเห็นผู้บริหารสถานศึกษา</b></p>
-              <Opt>อนุมัติให้จ่ายเงินได้</Opt>
-              <Reason label="ไม่อนุมัติ เนื่องจาก" />
-              <Sign label="" p={u.director} />
+            <td style={{ width: "50%" }}>
+              <div className="doc-ap-cell">
+                <p><b>ความเห็นผู้บริหารสถานศึกษา</b></p>
+                <Opt>อนุมัติให้จ่ายเงินได้</Opt>
+                <Reason label="ไม่อนุมัติ เนื่องจาก" extra={3} />
+                <Sign label="" p={u.director} />
+              </div>
             </td>
           </tr>
         </tbody>
@@ -702,10 +723,11 @@ export function renderDocument(index: number, d: DocData) {
 }
 
 /*
- * รูปแบบบันทึกข้อความ (ยึดตามแบบที่ใช้ในระบบคำขอใช้งบประมาณ)
- *  - A4 ขอบในหน้า: บน 12mm ล่าง 14mm ซ้าย 20mm ขวา 17mm (พิมพ์ด้วย @page margin 0)
- *  - ฟอนต์ TH Sarabun New 16pt, line-height 1.12, ครุฑสูง 15mm, "บันทึกข้อความ" 29pt ตัวหนา
- *  - ย่อหน้าเยื้อง 16mm, จัดชิดสองข้าง, ช่อง ที่/วันที่/เดือน/พ.ศ. เป็นเส้นจุดไข่ปลา, เรื่องมีเส้นทึบใต้บรรทัด
+ * รูปแบบบันทึกข้อความ (ยึดตามหนังสือสำนักนายกรัฐมนตรี ที่ นร 0106/ว 2019)
+ *  - บันทึกข้อความ (.doc-page.memo): ขอบ บน 15mm ล่าง 20mm ซ้าย(กั้นหน้า) 30mm ขวา 20mm · ย่อหน้าเยื้อง 25mm · เว้นบรรทัด 6pt
+ *  - เอกสารอื่น (ใบสั่งซื้อ ใบตรวจรับ ตารางแนบ): ขอบเดิม บน 12mm ล่าง 14mm ซ้าย 20mm ขวา 17mm (พิมพ์ด้วย @page margin 0)
+ *  - ฟอนต์ TH Sarabun New 16pt, line-height 1.12, ครุฑสูง 15mm, "บันทึกข้อความ" 29pt ตัวหนา, หัวข้อ ส่วนราชการ/ที่/วันที่/เรื่อง 20pt ตัวหนา
+ *  - ย่อหน้าจัดชิดสองข้าง, ช่องส่วนราชการ/ที่/วันที่ เป็นเส้นจุดไข่ปลา, เรื่องมีเส้นทึบใต้บรรทัด
  *  - ลายเซ็น: ชื่ออยู่กึ่งกลางเส้นประ · หน้าที่ล้นเล็กน้อยถูกย่อให้พอดี 1 แผ่นด้วย fitDocPages
  */
 export const documentCss = `
@@ -737,6 +759,15 @@ export const documentCss = `
 .doc-th-opt{display:block;font-weight:400;text-align:left;font-size:calc(var(--doc-fs) - 2pt)}
 .doc-two{display:grid;grid-template-columns:1fr 1fr;gap:10mm;margin-bottom:2mm}
 .doc-page.tight{padding-top:10mm;padding-bottom:10mm}
+.doc-lbl{font-size:20pt;font-weight:700}
+.doc-page.memo{padding:15mm 20mm 20mm 30mm}
+.doc-page.memo .doc-memo-head{margin-bottom:0}
+.doc-page.memo .doc-row,.doc-page.memo .doc-subj,.doc-page.memo .doc-to,.doc-page.memo .doc-enc{margin-top:6pt!important;margin-bottom:0!important}
+.doc-page.memo .doc-body{margin-top:0}
+.doc-page.memo .indent,.doc-page.memo .item{text-indent:25mm;margin-top:6pt}
+.doc-page.memo .doc-opt{padding-left:25mm}.doc-page.memo .doc-opt .doc-check{left:19mm}
+.doc-page.memo .doc-approve>p{padding-left:25mm}
+.doc-page.memo .doc-body>.doc-sign{margin-top:calc(4 * 1.12 * var(--doc-fs))}
 .doc-page.land{page:land;width:297mm;min-height:210mm;padding:9mm 14mm 11mm}
 .doc-page.tight .doc-table th,.doc-page.tight .doc-table td{height:7mm}
 .doc-sign{display:block;width:max-content;max-width:100%;margin:12mm 5mm 2mm auto;text-align:center;break-inside:avoid}
@@ -757,6 +788,20 @@ export const documentCss = `
 .doc-th-opt .doc-check{vertical-align:-.3mm}
 .doc-approve{margin-top:3mm;break-inside:avoid}.doc-approve>p{padding-left:16mm}
 .doc-note{margin-top:2mm!important}
+.util-ev .doc-table{table-layout:fixed;margin:6mm 0 0;font-size:calc(var(--doc-fs) - 1pt)}
+.util-ev .doc-table th,.util-ev .doc-table td{height:11mm;padding:0 2.5mm}
+.util-ev .doc-table th{background:#f0f0f0;text-align:center;vertical-align:middle}
+.util-ev .doc-table td.right{text-align:right}
+.util-ev .doc-table tr.doc-total td{background:#e2e2e2;font-weight:700;border-top:2.2px solid #000;font-size:var(--doc-fs);height:12mm}
+.util-ap-page{line-height:1.3}
+.util-ap-page p{margin-top:0}
+.util-ap-page .indent{margin-top:4mm}
+.util-ap-page .right{margin-top:1.5mm}
+.util-ap-page>.doc-fit>.doc-sign{margin-top:14mm}
+.util-ap-page .doc-ap{table-layout:fixed;margin-top:10mm}
+.util-ap-page .doc-ap td{height:auto;width:50%;padding:3mm 4mm}
+.doc-ap-cell{display:flex;flex-direction:column;min-height:92mm}
+.util-ap-page .doc-ap-cell .doc-sign{margin:auto auto 2mm;--sig-fill:34mm}
 @page land{size:A4 landscape;margin:0}
 @media print{
  @page{size:A4 portrait;margin:0}
