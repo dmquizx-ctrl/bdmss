@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { mapLedgerRows, parseCsv } from "@/lib/ledger";
-import { addDaysIso, evidenceCountFor, formatThaiDate, guessJobKind, projectLabel, thaiBahtText, thaiMonthsText } from "@/lib/procurement-utils";
+import { addDaysIso, evidenceCountFor, formatThaiDate, guessJobKind, projectLabel, thaiBahtText, thaiMonthsText, toThaiDigits } from "@/lib/procurement-utils";
 
 describe("procurement utils", () => {
   it("reads baht amounts in Thai", () => {
@@ -35,6 +35,10 @@ describe("ชุดเอกสารสาธารณูปโภค", () => {
     expect(thaiMonthsText(["ต.ค.", "พ.ย.", "ธ.ค."], "2026-12-08")).toBe("ตุลาคม พฤศจิกายน และธันวาคม พ.ศ. 2569");
     expect(thaiMonthsText(["ธ.ค.", "ม.ค."], "2027-01-10")).toBe("ธันวาคมและมกราคม");
     expect(thaiMonthsText([""], "2026-12-08")).toBe("");
+  });
+  it("แปลงเลขอารบิกเป็นเลขไทย", () => {
+    expect(toThaiDigits("คม008/2570 วันที่ 8 ธ.ค. 2569")).toBe("คม๐๐๘/๒๕๗๐ วันที่ ๘ ธ.ค. ๒๕๖๙");
+    expect(toThaiDigits("ไม่มีตัวเลข")).toBe("ไม่มีตัวเลข");
   });
   it("ใส่คำว่าโครงการให้พอดี ไม่ซ้ำ", () => {
     expect(projectLabel("ทัศนศึกษา")).toBe("โครงการทัศนศึกษา");
