@@ -227,7 +227,7 @@ function ProcurementPage() {
       previous: Math.round(utilHistoryFor(entry).reduce((t, x) => t + x.amount, 0) * 100) / 100,
     };
     // งานที่บันทึกไว้แล้วแต่ยังว่าง: ใช้เลข บค จากทะเบียนเป็นเลขหนังสือ และอันธิกาเป็นผู้สำรองจ่ายเริ่มต้น
-    const uj: UtilJob = { ...baseUj, docNo: baseUj.docNo.trim() || entry.ref, payerName: baseUj.payerName === "" ? FINANCE_STAFF[0] : baseUj.payerName, bank: baseUj.bank.trim() ? baseUj.bank : sourceBank || SCHOOL_ACCOUNTS[0].text };
+    const uj: UtilJob = { ...baseUj, docDate: entry.date || baseUj.docDate, docNo: baseUj.docNo.trim() || entry.ref, payerName: baseUj.payerName === "" ? FINANCE_STAFF[0] : baseUj.payerName, bank: baseUj.bank.trim() ? baseUj.bank : sourceBank || SCHOOL_ACCOUNTS[0].text };
     return (
       <AppShell>
         <style>{documentCss}</style>
@@ -245,7 +245,7 @@ function ProcurementPage() {
 
   if (entry) {
     const lastJob = Object.values(jobs).at(-1);
-    const job: Job = jobs[entry.ref] ?? {
+    const baseJob: Job = jobs[entry.ref] ?? {
       project: defaultProjectName(entry.description),
       purpose: "ใช้ในการจัดกิจกรรมตามโครงการ",
       days: 5,
@@ -258,6 +258,8 @@ function ProcurementPage() {
       requester: lastJob?.requester ?? settings.requester,
       done: false,
     };
+    // วันที่ทำเอกสารยึดวันที่เบิกจากทะเบียนคู่จ่ายเสมอ (ไม่ใช้ค่าที่เคยบันทึกไว้)
+    const job: Job = { ...baseJob, docDate: entry.date || baseJob.docDate };
     const update = (patch: Partial<Job>) => setJobs((all) => ({ ...all, [entry.ref]: { ...job, ...patch } }));
     return (
       <AppShell>
@@ -515,7 +517,7 @@ function Editor({
           <CardContent className="grid gap-3 sm:grid-cols-2">
             <Field label="ชื่อโครงการ/กิจกรรม" className="sm:col-span-2"><Input value={job.project} onChange={(e) => update({ project: e.target.value })} /></Field>
             <Field label="เพื่อ (วัตถุประสงค์)" className="sm:col-span-2"><Input value={job.purpose} onChange={(e) => update({ purpose: e.target.value })} /></Field>
-            <Field label="วันที่ทำเอกสาร"><Input type="date" value={job.docDate} onChange={(e) => update({ docDate: e.target.value })} /></Field>
+            <Field label="วันที่ทำเอกสาร (ตามวันที่เบิกในทะเบียนคู่จ่าย)"><Input type="date" value={job.docDate} readOnly disabled /></Field>
             <Field label="วันที่ตรวจรับ/เบิก"><Input type="date" value={job.inspectDate} onChange={(e) => update({ inspectDate: e.target.value })} /></Field>
             <Field label="ส่งมอบภายใน (วัน)"><Input type="number" min={1} value={job.days} onChange={(e) => update({ days: Number(e.target.value) || 1 })} /></Field>
             <Field label="ผู้ตรวจรับพัสดุ (ชื่อ)"><Input value={job.inspector.name} onChange={(e) => update({ inspector: { ...job.inspector, name: e.target.value } })} /></Field>
@@ -753,7 +755,7 @@ function UtilityEditor({
             )}
           </div>
           <Field label="เบิกครั้งก่อน (ยอดสะสมที่เบิกไปแล้ว บาท)"><Input type="number" min={0} value={job.previous} onChange={(e) => update({ previous: num(e.target.value) })} /></Field>
-          <Field label="วันที่ทำเอกสาร"><Input type="date" value={job.docDate} onChange={(e) => update({ docDate: e.target.value })} /></Field>
+          <Field label="วันที่ทำเอกสาร (ตามวันที่เบิกในทะเบียนคู่จ่าย)"><Input type="date" value={job.docDate} readOnly disabled /></Field>
           <Field label="ที่ (เลขหนังสือ) — ดึงจากเลข บค ในทะเบียน"><Input value={job.docNo} placeholder={entry.ref} onChange={(e) => update({ docNo: e.target.value })} /></Field>
           <p className="text-sm text-muted-foreground sm:col-span-2">
             คงเหลือหลังเบิกครั้งนี้ = {formatMoney(job.budget - job.previous - entry.amount)} บาท (งบ − เบิกครั้งก่อน − เบิกครั้งนี้)
