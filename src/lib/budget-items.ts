@@ -71,3 +71,34 @@ export function splitByMonth(items: BudgetItem[], fallbackMonth: string): (UtilA
     ...splitUtilityItems(group),
   }));
 }
+
+export type MonthActual = { month: number; amount: number };
+export type UtilityProject = { amount: number; source: string; monthly: MonthActual[] };
+
+/** เดือนตามปีงบประมาณของระบบงบประมาณ: 1 = ต.ค. … 12 = ก.ย. (รับวันที่ yyyy-mm-dd) */
+export function fiscalMonthOf(isoDate: string): number {
+  const m = Number(isoDate.slice(5, 7));
+  return m >= 1 && m <= 12 ? ((m + 2) % 12) + 1 : 0;
+}
+
+/** ชื่อเดือนย่อของเลขเดือนตามปีงบประมาณ */
+export const fiscalMonthName = (month: number) => MONTHS[(month + 8) % 12] ?? "";
+
+/** หาโครงการค่าสาธารณูปโภค พร้อมงบที่ตั้งไว้และยอดใช้จริงรายเดือน */
+export function findUtilityProject(data: unknown): UtilityProject | null {
+  const d = (data ?? {}) as { projects?: unknown; monthly_plans?: unknown };
+  if (!Array.isArray(d.projects) || !Array.isArray(d.monthly_plans)) return null;
+  const project = (d.projects as Record<string, unknown>[]).find((p) => /สาธารณูปโภค/.test(String(p["name"] ?? "")));
+  if (!project) return null;
+  const monthly = (d.monthly_plans as Record<string, unknown>[])
+    .filter((m) => Number(m["project_id"]) === Number(project["id"]))
+    .map((m) => ({ month: Number(m["month"]), amount: Number(m["actual_amount"]) || 0 }))
+    .filter((m) => m.amount !== 0)
+    .sort((a, b) => a.month - b.month);
+  return { amount: Number(project["budget_amount"]) || 0, source: String(project["name"]), monthly };
+}
+
+/** รวมยอดใช้จริง — ระบุ beforeMonth เพื่อรวมเฉพาะเดือนก่อนหน้านั้น */
+export function sumActual(monthly: MonthActual[], beforeMonth = 13): number {
+  return monthly.filter((m) => m.month < beforeMonth).reduce((t, m) => t + satang(m.amount), 0) / 100;
+}
