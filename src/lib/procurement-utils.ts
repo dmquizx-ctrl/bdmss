@@ -139,3 +139,8 @@ export const EVIDENCE_PER_MONTH = 2;
 export function evidenceCountFor(monthRows: number): number {
   return Math.max(1, monthRows) * EVIDENCE_PER_MONTH;
 }
+
+/** เลขอารบิก -> เลขไทย "2569" -> "๒๕๖๙" */
+export function toThaiDigits(s: string): string {
+  return s.replace(/[0-9]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x0e50 - 0x30));
+}
