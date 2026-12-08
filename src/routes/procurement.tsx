@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { ArrowLeft, FileUp, Printer, RefreshCw, Plus, Trash2, Wand2 } from "lucide-react";
 
@@ -203,6 +203,15 @@ function ProcurementPage() {
 
   const entry = ledger.entries.find((e) => e.ref === selected);
 
+  /** ประวัติเบิกค่าสาธารณูปโภคจากทะเบียนคู่จ่าย ก่อนรายการนี้ ในปีงบประมาณเดียวกัน (เรียงตามวันที่เบิก) */
+  const utilHistoryFor = (cur: LedgerEntry): LedgerEntry[] => {
+    if (!cur.date) return [];
+    const fy = getThaiFiscalYear(new Date(cur.date));
+    return ledger.entries
+      .filter((x) => x.ref !== cur.ref && x.date && x.date < cur.date && kindOf(x) === "utility" && getThaiFiscalYear(new Date(x.date)) === fy)
+      .sort((a, b) => a.date.localeCompare(b.date));
+  };
+
   if (entry && kindOf(entry) === "utility") {
     const lastUtil = Object.values(utilJobs).at(-1);
     const savedUj = utilJobs[entry.ref];
@@ -215,7 +224,7 @@ function ProcurementPage() {
       payerName: lastUtil?.payerName?.trim() || FINANCE_STAFF[0],
       bank: sourceBank || lastUtil?.bank || SCHOOL_ACCOUNTS[0].text,
       budget: lastUtil?.budget ?? 70000,
-      previous: 0,
+      previous: Math.round(utilHistoryFor(entry).reduce((t, x) => t + x.amount, 0) * 100) / 100,
     };
     // งานที่บันทึกไว้แล้วแต่ยังว่าง: ใช้เลข บค จากทะเบียนเป็นเลขหนังสือ และอันธิกาเป็นผู้สำรองจ่ายเริ่มต้น
     const uj: UtilJob = { ...baseUj, docNo: baseUj.docNo.trim() || entry.ref, payerName: baseUj.payerName === "" ? FINANCE_STAFF[0] : baseUj.payerName, bank: baseUj.bank.trim() ? baseUj.bank : sourceBank || SCHOOL_ACCOUNTS[0].text };
@@ -225,6 +234,7 @@ function ProcurementPage() {
         <UtilityEditor
           entry={entry}
           job={uj}
+          history={utilHistoryFor(entry)}
           update={(patch) => setUtilJobs((all) => ({ ...all, [entry.ref]: { ...uj, ...patch } }))}
           settings={settings}
           onBack={() => setSelected(null)}
@@ -352,10 +362,24 @@ function ProcurementPage() {
               <tr><th className="p-3">เลข บค</th><th className="p-3">วันที่</th><th className="p-3">รายการ</th><th className="p-3 text-right">จำนวนเงิน</th><th className="p-3">ประเภท</th><th className="p-3" /></tr>
             </thead>
             <tbody>
-              {rows.map((e) => {
+              {rows.map((e, idx) => {
                 const k = kindOf(e);
+                const ym = e.date.slice(0, 7);
+                const newMonth = idx === 0 || rows[idx - 1].date.slice(0, 7) !== ym;
+                const inMonth = newMonth ? rows.filter((x) => x.date.slice(0, 7) === ym) : [];
                 return (
-                  <tr key={e.ref} className="border-t hover:bg-muted/30">
+                  <Fragment key={e.ref}>
+                  {newMonth && (
+                    <tr className="border-t bg-primary/5">
+                      <td colSpan={6} className="p-3 text-sm font-semibold">
+                        {ym ? formatThaiDate(`${ym}-01`).replace(/^1 /, "") : "ไม่ระบุวันที่"}
+                        <span className="ml-3 font-normal text-muted-foreground">
+                          {inMonth.length} รายการ · รวม {formatMoney(inMonth.reduce((t, x) => t + x.amount, 0))} บาท
+                        </span>
+                      </td>
+                    </tr>
+                  )}
+                  <tr className="border-t hover:bg-muted/30">
                     <td className="p-3"><Badge variant="outline">{e.ref}</Badge></td>
                     <td className="whitespace-nowrap p-3">{formatThaiDate(e.date)}</td>
                     <td className="p-3">{e.description}{jobs[e.ref]?.done ? <Badge className="ml-2">ทำเอกสารแล้ว</Badge> : null}</td>
@@ -372,6 +396,7 @@ function ProcurementPage() {
                       <Button size="sm" onClick={() => setSelected(e.ref)}>ทำเอกสาร</Button>
                     </td>
                   </tr>
+                  </Fragment>
                 );
               })}
               {rows.length === 0 && ledger.status === "ok" && (
@@ -591,10 +616,11 @@ function Editor({
 }
 
 function UtilityEditor({
-  entry, job, update, settings, onBack,
+  entry, job, history, update, settings, onBack,
 }: {
   entry: LedgerEntry;
   job: UtilJob;
+  history: LedgerEntry[];
   update: (patch: Partial<UtilJob>) => void;
   settings: Settings;
   onBack: () => void;
@@ -606,6 +632,7 @@ function UtilityEditor({
   const scale = (mm: number) => (zoom === "fit" ? (boxW ? Math.max(0.3, Math.min(1.5, (boxW - 32) / (mm * PX_PER_MM))) : 1) : zoom);
   const total = job.rows.reduce((s, r) => s + r.water + r.electric + r.internet + r.misc, 0);
   const diff = Math.round((total - entry.amount) * 100) / 100;
+  const historyTotal = Math.round(history.reduce((t, x) => t + x.amount, 0) * 100) / 100;
   const blocked = !job.payerName.trim() ? "กรอกชื่อผู้สำรองจ่ายก่อนพิมพ์" : diff !== 0 ? "ยอดรวมต้องเท่ากับยอดในทะเบียนคู่จ่าย" : "";
   const setRow = (i: number, patch: Partial<UtilRow>) =>
     update({ rows: job.rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)) });
@@ -693,6 +720,38 @@ function UtilityEditor({
             )}
           </Field>
           <Field label="ได้รับงบประมาณ (บาท)"><Input type="number" min={0} value={job.budget} onChange={(e) => update({ budget: num(e.target.value) })} /></Field>
+          <div className="rounded-lg border bg-muted/30 p-3 sm:col-span-2">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold">เบิกค่าสาธารณูปโภคไปแล้ว (จากทะเบียนคู่จ่าย แยกตามเดือน)</span>
+              <Badge variant="outline">ครั้งนี้ {entry.ref} · {formatThaiDate(entry.date)}</Badge>
+            </div>
+            {history.length === 0 ? (
+              <p className="text-sm text-muted-foreground">ไม่พบรายการค่าสาธารณูปโภคก่อนหน้านี้ในปีงบประมาณเดียวกัน (ถ้าบางรายการยังไม่ถูกจัดประเภท ให้ไปเลือกประเภท “ค่าสาธารณูปโภค” ที่หน้ารายการก่อน)</p>
+            ) : (
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs text-muted-foreground">
+                  <tr><th className="py-1 pr-2">เดือน</th><th className="py-1 pr-2">เลข บค</th><th className="py-1 pr-2">วันที่เบิก</th><th className="py-1 text-right">จำนวนเงิน</th></tr>
+                </thead>
+                <tbody>
+                  {history.map((h) => (
+                    <tr key={h.ref} className="border-t">
+                      <td className="py-1 pr-2">{formatThaiDate(`${h.date.slice(0, 7)}-01`).replace(/^1 /, "")}</td>
+                      <td className="py-1 pr-2"><Badge variant="outline">{h.ref}</Badge></td>
+                      <td className="whitespace-nowrap py-1 pr-2">{formatThaiDate(h.date)}</td>
+                      <td className="py-1 text-right tabular-nums">{formatMoney(h.amount)}</td>
+                    </tr>
+                  ))}
+                  <tr className="border-t font-semibold">
+                    <td className="py-1" colSpan={3}>รวมเบิกไปแล้ว</td>
+                    <td className="py-1 text-right tabular-nums">{formatMoney(historyTotal)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            )}
+            {history.length > 0 && job.previous !== historyTotal && (
+              <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => update({ previous: historyTotal })}>ใช้ยอด {formatMoney(historyTotal)} เป็น “เบิกครั้งก่อน”</Button>
+            )}
+          </div>
           <Field label="เบิกครั้งก่อน (ยอดสะสมที่เบิกไปแล้ว บาท)"><Input type="number" min={0} value={job.previous} onChange={(e) => update({ previous: num(e.target.value) })} /></Field>
           <Field label="วันที่ทำเอกสาร"><Input type="date" value={job.docDate} onChange={(e) => update({ docDate: e.target.value })} /></Field>
           <Field label="ที่ (เลขหนังสือ) — ดึงจากเลข บค ในทะเบียน"><Input value={job.docNo} placeholder={entry.ref} onChange={(e) => update({ docNo: e.target.value })} /></Field>
