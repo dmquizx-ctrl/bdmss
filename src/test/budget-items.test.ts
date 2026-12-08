@@ -35,3 +35,30 @@ describe("budget items", () => {
     expect(matchByAmount([request], 9067)).toHaveLength(0);
   });
 });
+
+import { findUtilityProject, fiscalMonthName, fiscalMonthOf, sumActual } from "@/lib/budget-items";
+
+describe("ยอดใช้จริงจากระบบงบประมาณ", () => {
+  const data = {
+    projects: [{ id: 7, name: "โครงการค่าใช้จ่ายระบบสาธารณูปโภค", budget_amount: 61000 }],
+    monthly_plans: [
+      { project_id: 7, month: 2, actual_amount: "9067.25" },
+      { project_id: 7, month: 3, actual_amount: null },
+      { project_id: 8, month: 1, actual_amount: 500 },
+    ],
+  };
+
+  it("นับเดือนตามปีงบประมาณ", () => {
+    expect(fiscalMonthOf("2026-10-01")).toBe(1);
+    expect(fiscalMonthOf("2026-11-30")).toBe(2);
+    expect(fiscalMonthOf("2027-09-30")).toBe(12);
+    expect(fiscalMonthName(2)).toBe("พ.ย.");
+  });
+
+  it("รวมเฉพาะโครงการสาธารณูปโภค และไม่นับเดือนของใบนี้เป็นเบิกครั้งก่อน", () => {
+    const p = findUtilityProject(data)!;
+    expect(sumActual(p.monthly)).toBe(9067.25);
+    expect(sumActual(p.monthly, 2)).toBe(0);
+    expect(sumActual(p.monthly, 3)).toBe(9067.25);
+  });
+});
