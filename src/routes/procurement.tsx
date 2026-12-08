@@ -19,6 +19,7 @@ import {
 } from "@/components/procurement/documents";
 import { BudgetFill } from "@/components/procurement/budget-fill";
 import { getUtilityBudget, type UtilityBudget } from "@/lib/budget.functions";
+import { fiscalMonthName, fiscalMonthOf, sumActual } from "@/lib/budget-items";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -665,7 +666,13 @@ function UtilityEditor({
     const amt = remoteBudget.info?.amount;
     if (remoteBudget.state !== "ok" || amt == null || budgetApplied.current) return;
     budgetApplied.current = true;
-    if (amt !== job.budget) update({ budget: amt });
+    // อัปเดตครั้งเดียวพร้อมกัน เพื่อไม่ให้ค่าหนึ่งทับอีกค่า
+    const patch: Partial<UtilJob> = {};
+    if (amt !== job.budget) patch.budget = amt;
+    // เติม "เบิกครั้งก่อน" เฉพาะเมื่อยังเป็น 0 ไม่ทับค่าที่กรอกไว้
+    const before = sumActual(remoteBudget.info?.monthly ?? [], fiscalMonthOf(entry.date));
+    if (!job.previous && before) patch.previous = before;
+    if (Object.keys(patch).length) update(patch);
   }, [remoteBudget]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const data: UtilData = {
@@ -799,6 +806,32 @@ function UtilityEditor({
               <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => update({ previous: historyTotal })}>ใช้ยอด {formatMoney(historyTotal)} เป็น “เบิกครั้งก่อน”</Button>
             )}
           </div>
+          {remoteBudget.state === "ok" && remoteBudget.info?.amount != null && (() => {
+            const { amount: allotted, monthly } = remoteBudget.info;
+            const used = sumActual(monthly);
+            const left = Math.round((allotted - used) * 100) / 100;
+            const before = sumActual(monthly, fiscalMonthOf(entry.date));
+            const leftHere = Math.round((job.budget - job.previous - entry.amount) * 100) / 100;
+            return (
+              <div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-sm sm:col-span-2">
+                <p className="font-semibold">ยอดใช้จริงจากระบบงบประมาณ</p>
+                <p className="tabular-nums">ตั้งไว้ {formatMoney(allotted)} · ใช้ไป {formatMoney(used)} · คงเหลือ {formatMoney(left)} บาท</p>
+                {monthly.length === 0 ? (
+                  <p className="text-muted-foreground">ยังไม่มีการบันทึกยอดใช้จริง</p>
+                ) : (
+                  <ul className="text-muted-foreground">
+                    {monthly.map((m) => <li key={m.month}>{fiscalMonthName(m.month)} {formatMoney(m.amount)} บาท</li>)}
+                  </ul>
+                )}
+                {job.previous !== before && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => update({ previous: before })}>ใช้ยอดเดือนก่อนหน้า {formatMoney(before)} เป็น “เบิกครั้งก่อน”</Button>
+                )}
+                {leftHere !== left && (
+                  <p className="text-destructive">คงเหลือในเอกสาร ({formatMoney(leftHere)}) ไม่ตรงกับระบบงบประมาณ ({formatMoney(left)}) กรุณาตรวจ “เบิกครั้งก่อน” และยอดที่บันทึกในระบบงบประมาณ</p>
+                )}
+              </div>
+            );
+          })()}
           <Field label="เบิกครั้งก่อน (ยอดสะสมที่เบิกไปแล้ว บาท)"><Input type="number" min={0} value={job.previous} onChange={(e) => update({ previous: num(e.target.value) })} /></Field>
           <Field label="วันที่ทำเอกสาร (ตามวันที่เบิกในทะเบียนคู่จ่าย)"><Input type="date" value={job.docDate} readOnly disabled /></Field>
           <Field label="ที่ (เลขหนังสือ) — ดึงจากเลข บค ในทะเบียน"><Input value={job.docNo} placeholder={entry.ref} onChange={(e) => update({ docNo: e.target.value })} /></Field>
