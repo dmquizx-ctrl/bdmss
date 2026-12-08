@@ -17,6 +17,7 @@ import {
   type DocItem,
   type Person,
 } from "@/components/procurement/documents";
+import { BudgetFill } from "@/components/procurement/budget-fill";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -674,6 +675,15 @@ function UtilityEditor({
       <Card className="doc-skip">
         <CardHeader><CardTitle className="text-base">1) ยอดค่าสาธารณูปโภคแยกตามเดือน</CardTitle></CardHeader>
         <CardContent className="space-y-2">
+          {entry.date && (
+            <BudgetFill
+              key={entry.ref}
+              fiscalYear={getThaiFiscalYear(new Date(entry.date))}
+              amount={entry.amount}
+              empty={job.rows.every((r) => !(r.water || r.electric || r.internet || r.misc))}
+              onFill={(amounts) => update({ rows: [{ month: job.rows[0]?.month || thaiShortMonth(entry.date), ...amounts }] })}
+            />
+          )}
           <div className="hidden grid-cols-[6rem_1fr_1fr_1fr_1fr_2.5rem] gap-2 text-xs text-muted-foreground md:grid">
             <span>เดือน</span><span>ค่าน้ำประปา</span><span>ค่าไฟฟ้า</span><span>ค่าอินเทอร์เน็ต</span><span>เบ็ดเตล็ด</span><span />
           </div>
