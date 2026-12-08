@@ -9,7 +9,9 @@ function extractRows(body: unknown): Record<string, unknown>[] {
   if (Array.isArray(body)) return body as Record<string, unknown>[];
   if (body && typeof body === "object") {
     const o = body as Record<string, unknown>;
-    for (const key of ["data", "rows", "items", "records", "results", "transactions", "entries", "payments", "expenses", "finance"]) {
+    // finance-export ห่อข้อมูลเป็น { data: { budget_requests: [...] } }
+    if (o["data"] && typeof o["data"] === "object" && !Array.isArray(o["data"])) return extractRows(o["data"]);
+    for (const key of ["budget_requests", "data", "rows", "items", "records", "results", "transactions", "entries", "payments", "expenses", "finance"]) {
       if (Array.isArray(o[key])) return o[key] as Record<string, unknown>[];
     }
     // ไม่รู้ชื่อคีย์: ใช้อาร์เรย์ของอ็อบเจกต์ตัวแรกที่พบ
@@ -29,7 +31,7 @@ export const getLedgerExport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { fiscalYear: number }) => input)
   .handler(async ({ data }) => {
-    const apiKey = process.env["FINANCE_EXPORT_API_KEY"];
+    const apiKey = process.env["FINANCE_EXPORT_API_KEY"]?.trim();
     if (!apiKey) throw new Error("ยังไม่ได้ตั้งค่า Secret ชื่อ FINANCE_EXPORT_API_KEY");
 
     const url = new URL(EXPORT_URL);
