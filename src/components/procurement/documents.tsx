@@ -160,6 +160,17 @@ function Opt({ on, children }: { on?: boolean; children: ReactNode }) {
   return <p className="doc-opt"><Check on={on} />{children}</p>;
 }
 
+/** ตัวเลือก "ไม่อนุมัติ/ไม่เห็นควร เนื่องจาก" + เส้นจุดไข่ปลาเล็กเหมือนช่องลงชื่อ (บรรทัดแรกต่อท้ายข้อความ + บรรทัดเพิ่มให้เขียนเหตุผล) */
+function Reason({ label, extra = 2 }: { label: string; extra?: number }) {
+  return (
+    <div className="doc-opt doc-reason">
+      <Check />
+      <span className="doc-rl"><span>{label}</span><i /></span>
+      {Array.from({ length: extra }, (_, k) => <span key={k} className="doc-rl ex"><i /></span>)}
+    </div>
+  );
+}
+
 /** กรอบความเห็น/คำสั่งอนุมัติ */
 function Approve({ title, children }: { title?: string; children: ReactNode }) {
   return (
@@ -267,8 +278,8 @@ function PurchaseRequest({ d }: { d: DocData }) {
         <Sign label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.docDate} />
       </Approve>
       <Approve title="คำสั่งผู้อำนวยการ">
-        <Opt on>เห็นชอบและอนุมัติ</Opt>
-        <Opt>ไม่อนุมัติ เนื่องจาก ..............................................</Opt>
+        <Opt>เห็นชอบและอนุมัติ</Opt>
+        <Reason label="ไม่อนุมัติ เนื่องจาก" />
         <Sign label="" p={d.director} />
       </Approve>
     </MemoOf>
@@ -356,9 +367,9 @@ function Result({ d }: { d: DocData }) {
         <Sign label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.docDate} />
       </Approve>
       <Approve title="คำสั่งผู้อำนวยการ">
-        <Opt on>อนุมัติ</Opt>
-        <Opt on>ลงนามแล้ว</Opt>
-        <Opt>ไม่อนุมัติ เนื่องจาก ..............................................</Opt>
+        <Opt>อนุมัติ</Opt>
+        <Opt>ลงนามแล้ว</Opt>
+        <Reason label="ไม่อนุมัติ เนื่องจาก" />
         <Sign label="" p={d.director} />
       </Approve>
     </MemoOf>
@@ -469,8 +480,8 @@ function Inspection({ d }: { d: DocData }) {
         <Sign label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.inspectDate} />
       </div>
       <Approve title="คำสั่งผู้อำนวยการ">
-        <Opt on>ทราบการตรวจรับพัสดุ</Opt>
-        <Opt on>อนุมัติให้จ่ายเงินได้</Opt>
+        <Opt>ทราบการตรวจรับพัสดุ</Opt>
+        <Opt>อนุมัติให้จ่ายเงินได้</Opt>
         <Sign label="" p={d.director} date={d.inspectDate} />
       </Approve>
     </Page>
@@ -573,8 +584,8 @@ function UtilRequestMemo({ u }: { u: UtilData }) {
       <p className="indent">จึงเรียนมาเพื่อโปรดทราบและพิจารณาดำเนินการ</p>
       <Sign label="เจ้าหน้าที่การเงิน" p={u.finance} date={u.docDate} />
       <Approve title="ความเห็นของผู้อำนวยการ">
-        <Opt on>อนุมัติให้เบิกจ่ายตามเสนอ</Opt>
-        <Opt>ไม่อนุมัติ เนื่องจาก ..............................................</Opt>
+        <Opt>อนุมัติให้เบิกจ่ายตามเสนอ</Opt>
+        <Reason label="ไม่อนุมัติ เนื่องจาก" />
         <Sign label="" p={u.director} />
       </Approve>
     </Memo>
@@ -639,13 +650,13 @@ function UtilApproval({ u }: { u: UtilData }) {
             <td style={{ width: "50%" }}>
               <p><b>ความเห็นเจ้าหน้าที่การเงิน</b></p>
               <Opt on>เห็นควรอนุมัติให้จ่ายเงินจากรายการค่าสาธารณูปโภค เป็นเงิน {amt} บาท</Opt>
-              <Opt>ไม่เห็นควร เนื่องจาก .....................</Opt>
+              <Reason label="ไม่เห็นควร เนื่องจาก" />
               <Sign label="เจ้าหน้าที่การเงิน" p={u.finance} />
             </td>
             <td>
               <p><b>ความเห็นผู้บริหารสถานศึกษา</b></p>
-              <Opt on>อนุมัติให้จ่ายเงินได้</Opt>
-              <Opt>ไม่อนุมัติ เนื่องจาก .....................</Opt>
+              <Opt>อนุมัติให้จ่ายเงินได้</Opt>
+              <Reason label="ไม่อนุมัติ เนื่องจาก" />
               <Sign label="" p={u.director} />
             </td>
           </tr>
@@ -734,6 +745,9 @@ export const documentCss = `
 .doc-check svg{position:absolute;left:.2mm;top:-1.2mm;width:4.4mm;height:4.4mm;overflow:visible}
 .doc-opt{text-indent:0!important;padding-left:16mm;position:relative;margin:0 0 .5mm;text-align:left!important}
 .doc-opt .doc-check{position:absolute;left:10mm;top:1.2mm;margin:0}
+.doc-reason .doc-rl{display:flex;align-items:flex-end;gap:2mm;white-space:nowrap}
+.doc-reason .doc-rl>i{flex:1;display:block;border-bottom:1px dotted #000;height:.95em}
+.doc-reason .doc-rl.ex{margin-top:1.8mm}
 .doc-table .doc-opt,.doc-sign-row .doc-opt{padding-left:6mm}.doc-table .doc-opt .doc-check,.doc-sign-row .doc-opt .doc-check{left:0}
 .doc-th-opt .doc-check{vertical-align:-.3mm}
 .doc-approve{margin-top:3mm;break-inside:avoid}.doc-approve>p{padding-left:16mm}
