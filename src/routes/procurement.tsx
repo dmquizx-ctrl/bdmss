@@ -227,7 +227,11 @@ function ProcurementPage() {
       previous: Math.round(utilHistoryFor(entry).reduce((t, x) => t + x.amount, 0) * 100) / 100,
     };
     // งานที่บันทึกไว้แล้วแต่ยังว่าง: ใช้เลข บค จากทะเบียนเป็นเลขหนังสือ และอันธิกาเป็นผู้สำรองจ่ายเริ่มต้น
-    const uj: UtilJob = { ...baseUj, docDate: entry.date || baseUj.docDate, docNo: baseUj.docNo.trim() || entry.ref, payerName: baseUj.payerName === "" ? FINANCE_STAFF[0] : baseUj.payerName, bank: baseUj.bank.trim() ? baseUj.bank : sourceBank || SCHOOL_ACCOUNTS[0].text };
+    // แถวเดือนที่ยังว่างทั้งแถว: ใช้เดือนจากวันที่เบิกในทะเบียนคู่จ่ายเสมอ (ไม่ใช้เดือนที่เคยบันทึกไว้)
+    const rowsFromLedger = baseUj.rows.length === 1 && !(baseUj.rows[0].water || baseUj.rows[0].electric || baseUj.rows[0].internet || baseUj.rows[0].misc)
+      ? [{ ...baseUj.rows[0], month: thaiShortMonth(entry.date) }]
+      : baseUj.rows;
+    const uj: UtilJob = { ...baseUj, rows: rowsFromLedger, docDate: entry.date || baseUj.docDate, docNo: baseUj.docNo.trim() || entry.ref, payerName: baseUj.payerName === "" ? FINANCE_STAFF[0] : baseUj.payerName, bank: baseUj.bank.trim() ? baseUj.bank : sourceBank || SCHOOL_ACCOUNTS[0].text };
     return (
       <AppShell>
         <style>{documentCss}</style>
