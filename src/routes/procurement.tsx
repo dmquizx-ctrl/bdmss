@@ -640,7 +640,7 @@ function UtilityEditor({
   const total = job.rows.reduce((s, r) => s + r.water + r.electric + r.internet + r.misc, 0);
   const diff = Math.round((total - entry.amount) * 100) / 100;
   const historyTotal = Math.round(history.reduce((t, x) => t + x.amount, 0) * 100) / 100;
-  const blocked = !job.payerName.trim() ? "กรอกชื่อผู้สำรองจ่ายก่อนพิมพ์" : diff !== 0 ? "ยอดรวมต้องเท่ากับยอดในทะเบียนคู่จ่าย" : "";
+  const blocked = !job.payerName.trim() ? "กรอกชื่อผู้สำรองจ่ายก่อนพิมพ์" : diff !== 0 ? "ยอดรวมต้องเท่ากับยอดในทะเบียนคู่จ่าย" : job.rows.some((r) => !r.month.trim()) ? "กรอกชื่อเดือนให้ครบทุกแถวก่อนพิมพ์" : "";
   const setRow = (i: number, patch: Partial<UtilRow>) =>
     update({ rows: job.rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)) });
   const num = (v: string) => Number(v) || 0;
@@ -680,8 +680,9 @@ function UtilityEditor({
               key={entry.ref}
               fiscalYear={getThaiFiscalYear(new Date(entry.date))}
               amount={entry.amount}
+              month={thaiShortMonth(entry.date)}
               empty={job.rows.every((r) => !(r.water || r.electric || r.internet || r.misc))}
-              onFill={(amounts) => update({ rows: [{ month: job.rows[0]?.month || thaiShortMonth(entry.date), ...amounts }] })}
+              onFill={(rows) => update({ rows })}
             />
           )}
           <div className="hidden grid-cols-[6rem_1fr_1fr_1fr_1fr_2.5rem] gap-2 text-xs text-muted-foreground md:grid">
