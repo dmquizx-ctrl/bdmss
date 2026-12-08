@@ -32,7 +32,9 @@ import {
   defaultProjectName,
   formatMoney,
   formatThaiDate,
+  evidenceCountFor,
   guessJobKind,
+  projectLabel,
   thaiShortMonth,
   toIsoDate,
   type JobKind,
@@ -67,7 +69,13 @@ type Settings = {
   director: Person;
 };
 
-type UtilJob = { docDate: string; docNo: string; rows: UtilRow[]; payerName: string; bank: string; budget: number; previous: number };
+type UtilJob = {
+  docDate: string; docNo: string; rows: UtilRow[]; payerName: string; bank: string; budget: number; previous: number;
+  /** ชื่อโครงการที่พิมพ์เอง (ว่าง = ใช้ชื่อโครงการจากระบบงบประมาณ) */
+  projectName?: string;
+  /** จำนวนฉบับหลักฐานที่แก้เอง (ไม่ระบุ = เดือนละ 2 ฉบับอัตโนมัติ) */
+  evidenceCount?: number | null;
+};
 
 const emptyVendor: Vendor = {
   name: "", address1: "", address2: "", phone: "", taxId: "",
@@ -564,7 +572,7 @@ function Editor({
       <Card className="doc-skip">
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-base">3) รายการสินค้า</CardTitle>
-          <Button variant="outline" size="sm" onClick={() => update({ items: [{ name: `วัสดุ อุปกรณ์ ${job.project}`, qty: 1, unit: "รายการ", price: entry.amount }] })}>
+          <Button variant="outline" size="sm" onClick={() => update({ items: [{ name: `วัสดุอุปกรณ์สำหรับ${projectLabel(job.project)}`, qty: 1, unit: "รายการ", price: entry.amount }] })}>
             <Wand2 className="size-4" /> ใส่เป็น 1 รายการเท่ายอดทะเบียน
           </Button>
         </CardHeader>
@@ -675,10 +683,19 @@ function UtilityEditor({
     if (Object.keys(patch).length) update(patch);
   }, [remoteBudget]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ชื่อโครงการ: ที่พิมพ์เอง → ชื่อโครงการในระบบงบประมาณ → ชื่อรายการในทะเบียนคู่จ่าย
+  const autoProject = remoteBudget.info?.source || defaultProjectName(entry.description) || "ค่าสาธารณูปโภค";
+  const projectName = job.projectName?.trim() || autoProject;
+  // หลักฐานการขอเบิก: เดือนละ 2 ฉบับ (1 เดือน = 2, 2 เดือน = 4) หรือตามที่แก้เอง
+  const autoEvidence = evidenceCountFor(job.rows.length);
+  const evidenceCount = job.evidenceCount && job.evidenceCount > 0 ? job.evidenceCount : autoEvidence;
+
   const data: UtilData = {
     ref: entry.ref,
     docDate: job.docDate,
     docNo: job.docNo,
+    projectName,
+    evidenceCount,
     amount: entry.amount,
     rows: job.rows,
     payerName: job.payerName,
@@ -835,6 +852,17 @@ function UtilityEditor({
           <Field label="เบิกครั้งก่อน (ยอดสะสมที่เบิกไปแล้ว บาท)"><Input type="number" min={0} value={job.previous} onChange={(e) => update({ previous: num(e.target.value) })} /></Field>
           <Field label="วันที่ทำเอกสาร (ตามวันที่เบิกในทะเบียนคู่จ่าย)"><Input type="date" value={job.docDate} readOnly disabled /></Field>
           <Field label="ที่ (เลขหนังสือ) — ดึงจากเลข บค ในทะเบียน"><Input value={job.docNo} placeholder={entry.ref} onChange={(e) => update({ docNo: e.target.value })} /></Field>
+          <Field label="งาน/โครงการ (ชื่อโครงการในบันทึกข้อความ)">
+            <Input value={job.projectName ?? ""} placeholder={autoProject} onChange={(e) => update({ projectName: e.target.value })} />
+            <p className="mt-1 text-xs text-muted-foreground">เว้นว่าง = ใช้ “{autoProject}” (ชื่อโครงการจากระบบงบประมาณ)</p>
+          </Field>
+          <Field label="จำนวนหลักฐานการขอเบิกที่แนบ (ฉบับ)">
+            <div className="flex items-center gap-2">
+              <Input type="number" min={1} value={job.evidenceCount ?? ""} placeholder={String(autoEvidence)} onChange={(e) => update({ evidenceCount: e.target.value ? Math.max(1, Math.round(Number(e.target.value))) : null })} />
+              {job.evidenceCount ? <Button type="button" size="sm" variant="outline" onClick={() => update({ evidenceCount: null })}>ใช้อัตโนมัติ</Button> : null}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">อัตโนมัติ: {job.rows.length} เดือน × 2 = {autoEvidence} ฉบับ{job.evidenceCount ? ` · ตอนนี้ใช้ค่าที่แก้เอง ${job.evidenceCount} ฉบับ` : ""}</p>
+          </Field>
           <p className="text-sm text-muted-foreground sm:col-span-2">
             คงเหลือหลังเบิกครั้งนี้ = {formatMoney(job.budget - job.previous - entry.amount)} บาท (งบ − เบิกครั้งก่อน − เบิกครั้งนี้)
           </p>
