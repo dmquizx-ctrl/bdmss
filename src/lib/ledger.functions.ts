@@ -2,47 +2,42 @@ import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-const EXPORT_URL = "https://pgfkauiwkrgtnzhadcfr.supabase.co/functions/v1/export-data";
-const PAGE_SIZE = 1000;
-const MAX_PAGES = 20;
+/** ทะเบียนคู่จ่าย (budgetdm) — รายการรับ–จ่ายจริง มีเลข บค และวันที่เบิก */
+const EXPORT_URL = "https://budgetdm.lovable.app/api/public/finance-export";
 
 function extractRows(body: unknown): Record<string, unknown>[] {
   if (Array.isArray(body)) return body as Record<string, unknown>[];
   if (body && typeof body === "object") {
     const o = body as Record<string, unknown>;
-    for (const key of ["data", "rows", "items", "records", "results", "budget_requests"]) {
+    for (const key of ["data", "rows", "items", "records", "results", "transactions", "entries", "payments", "expenses", "finance"]) {
       if (Array.isArray(o[key])) return o[key] as Record<string, unknown>[];
     }
+    // ไม่รู้ชื่อคีย์: ใช้อาร์เรย์ของอ็อบเจกต์ตัวแรกที่พบ
+    for (const v of Object.values(o)) {
+      if (Array.isArray(v) && v.length && typeof v[0] === "object") return v as Record<string, unknown>[];
+    }
   }
-  throw new Error(`รูปแบบข้อมูลที่ได้จาก export-data ไม่ใช่รายการ: ${JSON.stringify(body).slice(0, 300)}`);
+  throw new Error(`รูปแบบข้อมูลที่ได้จาก finance-export ไม่ใช่รายการ: ${JSON.stringify(body).slice(0, 300)}`);
 }
 
 /**
- * ดึงคำขอใช้งบประมาณ (budget_requests) จากทะเบียนคู่จ่ายผ่าน export-data
+ * ดึงรายการรับ–จ่ายจากทะเบียนคู่จ่าย (finance-export) ตามปีงบประมาณ
  * ทำฝั่งเซิร์ฟเวอร์เท่านั้น เพื่อไม่ให้ API key หลุดไปที่เบราว์เซอร์
- * ต้องตั้ง Secret ชื่อ LEDGER_EXPORT_API_KEY (ค่าเดียวกับ EXPORT_API_KEY ของทะเบียนคู่จ่าย)
+ * ต้องตั้ง Secret ชื่อ FINANCE_EXPORT_API_KEY (ห้ามเขียนคีย์ลงในโค้ด)
  */
 export const getLedgerExport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { fiscalYear: number }) => input)
   .handler(async ({ data }) => {
-    const apiKey = process.env["LEDGER_EXPORT_API_KEY"];
-    if (!apiKey) throw new Error("ยังไม่ได้ตั้งค่า Secret ชื่อ LEDGER_EXPORT_API_KEY");
+    const apiKey = process.env["FINANCE_EXPORT_API_KEY"];
+    if (!apiKey) throw new Error("ยังไม่ได้ตั้งค่า Secret ชื่อ FINANCE_EXPORT_API_KEY");
 
-    const all: Record<string, unknown>[] = [];
-    for (let page = 0; page < MAX_PAGES; page++) {
-      const url = new URL(EXPORT_URL);
-      url.searchParams.set("type", "budget_requests");
-      url.searchParams.set("fiscal_year", String(data.fiscalYear));
-      url.searchParams.set("limit", String(PAGE_SIZE));
-      url.searchParams.set("offset", String(page * PAGE_SIZE));
-      const res = await fetch(url, { headers: { "x-api-key": apiKey } });
-      if (!res.ok) {
-        throw new Error(`export-data ตอบกลับ ${res.status}: ${(await res.text()).slice(0, 300)}`);
-      }
-      const rows = extractRows(await res.json());
-      all.push(...rows);
-      if (rows.length < PAGE_SIZE) break;
+    const url = new URL(EXPORT_URL);
+    url.searchParams.set("fiscal_year", String(data.fiscalYear));
+    // ส่งคีย์ทั้งสองรูปแบบที่พบบ่อย (เซิร์ฟเวอร์อ่านอย่างใดอย่างหนึ่ง)
+    const res = await fetch(url, { headers: { "x-api-key": apiKey, Authorization: `Bearer ${apiKey}` } });
+    if (!res.ok) {
+      throw new Error(`finance-export ตอบกลับ ${res.status}: ${(await res.text()).slice(0, 300)}`);
     }
-    return all;
+    return extractRows(await res.json());
   });
