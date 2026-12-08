@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { BudgetRequest } from "@/lib/budget-items";
+import { findUtilityProject, type BudgetRequest, type MonthActual } from "@/lib/budget-items";
 
 const BUDGET_URL = "https://budgetdm.lovable.app/api/public/finance-export";
 
@@ -36,36 +36,9 @@ export const getBudgetRequests = createServerFn({ method: "POST" })
     }));
   });
 
-export type UtilityBudget = { amount: number | null; source: string; keys: string[] };
+export type UtilityBudget = { amount: number | null; source: string; keys: string[]; monthly: MonthActual[] };
 
-const BUDGET_FIELDS = ["budget", "budget_amount", "allocated", "allocated_amount", "allocation", "approved_budget", "total_budget", "planned_amount", "budget_total"];
-const NAME_FIELDS = ["name", "title", "project_name", "project", "description"];
-
-/** หาโครงการค่าสาธารณูปโภคในข้อมูลที่ระบบงบประมาณส่งมา (ไม่นับ budget_requests) แล้วอ่านยอดงบที่ตั้งไว้ */
-function findProjectBudget(node: unknown, skipKey = "budget_requests", depth = 0): { name: string; amount: number } | null {
-  if (depth > 4 || node === null || typeof node !== "object") return null;
-  if (Array.isArray(node)) {
-    for (const el of node) {
-      if (el && typeof el === "object" && !Array.isArray(el)) {
-        const o = el as Record<string, unknown>;
-        const name = NAME_FIELDS.map((k) => o[k]).find((v) => typeof v === "string" && /สาธารณูปโภค/.test(v)) as string | undefined;
-        const field = BUDGET_FIELDS.find((k) => o[k] !== undefined && o[k] !== null && Number.isFinite(Number(o[k])));
-        if (name && field) return { name, amount: Number(o[field]) };
-      }
-      const deeper = findProjectBudget(el, skipKey, depth + 1);
-      if (deeper) return deeper;
-    }
-    return null;
-  }
-  for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
-    if (k === skipKey) continue;
-    const found = findProjectBudget(v, skipKey, depth + 1);
-    if (found) return found;
-  }
-  return null;
-}
-
-/** งบที่ได้รับจัดสรรของโครงการค่าสาธารณูปโภค จากระบบงบประมาณ (ฝั่งเซิร์ฟเวอร์เท่านั้น) */
+/** งบที่ตั้งไว้และยอดใช้จริงของโครงการค่าสาธารณูปโภค จากระบบงบประมาณ (ฝั่งเซิร์ฟเวอร์เท่านั้น) */
 export const getUtilityBudget = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { fiscalYear: number }) => input)
@@ -78,6 +51,6 @@ export const getUtilityBudget = createServerFn({ method: "POST" })
     if (!res.ok) throw new Error(`ระบบงบประมาณตอบกลับ ${res.status}`);
     const body = (await res.json()) as { data?: Record<string, unknown> };
     const keys = Object.keys(body.data ?? {});
-    const found = findProjectBudget(body.data);
-    return found ? { amount: found.amount, source: found.name, keys } : { amount: null, source: "", keys };
+    const found = findUtilityProject(body.data);
+    return found ? { ...found, keys } : { amount: null, source: "", keys, monthly: [] };
   });
