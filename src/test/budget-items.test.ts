@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { budgetKindFor, kindFromBudgetType, matchByAmount, splitByMonth, splitUtilityItems } from "@/lib/budget-items";
+import { budgetKindFor, kindFromBudgetType, travelRequestFor, matchByAmount, splitByMonth, splitUtilityItems } from "@/lib/budget-items";
 
 const items = [
   { name: "ค่าไฟฟ้า", amount: 4634.95 },
@@ -76,6 +76,7 @@ describe("ประเภทจัดซื้อ/จัดจ้างจาก
     expect(kindFromBudgetType("จัดจ้าง")).toBe("hire");
     expect(kindFromBudgetType("ไปราชการ")).toBe("travel");
     expect(kindFromBudgetType("อื่นๆ")).toBe("other");
+    expect(kindFromBudgetType("จัดซื้อ/จัดจ้าง")).toBe("other");
     expect(kindFromBudgetType("")).toBeNull();
   });
   it("จับคู่ด้วยยอดเงินและชื่อรายการ", () => {
@@ -90,5 +91,19 @@ describe("ประเภทจัดซื้อ/จัดจ้างจาก
   it("ยอดซ้ำ ใช้ชื่อรายการแยก", () => {
     const dup = [req("ซื้อของทดสอบ", 500, "จัดซื้อ"), req("จ้างงานทดสอบ", 500, "จัดจ้าง")];
     expect(budgetKindFor({ description: "จ่ายเงินจ้างงานทดสอบ", amount: 500 }, dup)).toBe("hire");
+  });
+});
+
+describe("คำขอไปราชการจากระบบงบประมาณ", () => {
+  const travel = { department: "", project: "โครงการพัฒนาบุคลากร", activity: "ค่าพาหนะเดินทาง", purpose: "", fundType: "", responsible: "", travelers: [], trip: {} };
+  const r = (id: string, amount: number, activity: string) => ({ id, date: "", description: activity, amount, items: [], type: "ไปราชการ", travel: { ...travel, activity } });
+  it("หาคำขอไปราชการด้วยยอดเงิน", () => {
+    expect(travelRequestFor({ description: "จ่ายเงินโครงการพัฒนาบุคลากร", amount: 800 }, [r("1", 800, "ค่าพาหนะเดินทาง")])?.id).toBe("1");
+    expect(travelRequestFor({ description: "x", amount: 1 }, [r("1", 800, "ก")])).toBeNull();
+  });
+  it("ยอดซ้ำ ใช้ชื่อกิจกรรมแยก ถ้าไม่ชัดคืน null", () => {
+    const list = [r("1", 800, "ประชุมเขต"), r("2", 800, "อบรมครู")];
+    expect(travelRequestFor({ description: "จ่ายเงินอบรมครู", amount: 800 }, list)?.id).toBe("2");
+    expect(travelRequestFor({ description: "จ่ายเงินอื่น", amount: 800 }, list)).toBeNull();
   });
 });
