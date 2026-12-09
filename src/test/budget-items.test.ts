@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { matchByAmount, splitByMonth, splitUtilityItems } from "@/lib/budget-items";
+import { budgetKindFor, kindFromBudgetType, matchByAmount, splitByMonth, splitUtilityItems } from "@/lib/budget-items";
 
 const items = [
   { name: "ค่าไฟฟ้า", amount: 4634.95 },
@@ -60,5 +60,34 @@ describe("ยอดใช้จริงจากระบบงบประม�
     expect(sumActual(p.monthly)).toBe(9067.25);
     expect(sumActual(p.monthly, 2)).toBe(0);
     expect(sumActual(p.monthly, 3)).toBe(9067.25);
+  });
+});
+
+describe("ประเภทจัดซื้อ/จัดจ้างจากระบบงบประมาณ", () => {
+  const req = (description: string, amount: number, type: string) => ({ id: description + amount, date: "", description, amount, items: [], type });
+  const requests = [
+    req("โครงการทดสอบ ก", 111, "จัดซื้อ"),
+    req("โครงการทดสอบ ก", 222, "จัดจ้าง"),
+    req("โครงการทดสอบ ข", 333, "จัดจ้าง"),
+    req("กิจกรรมทดสอบเดินทาง", 444, "ไปราชการ"),
+  ];
+  it("แปลงชื่อประเภท", () => {
+    expect(kindFromBudgetType("จัดซื้อ")).toBe("buy");
+    expect(kindFromBudgetType("จัดจ้าง")).toBe("hire");
+    expect(kindFromBudgetType("ไปราชการ")).toBe("other");
+    expect(kindFromBudgetType("")).toBeNull();
+  });
+  it("จับคู่ด้วยยอดเงินและชื่อรายการ", () => {
+    expect(budgetKindFor({ description: "จ่ายเงินโครงการทดสอบ ก", amount: 111 }, requests)).toBe("buy");
+    expect(budgetKindFor({ description: "จ่ายเงินโครงการทดสอบ ก", amount: 222 }, requests)).toBe("hire");
+    expect(budgetKindFor({ description: "จ่ายเงินโครงการทดสอบ ข", amount: 333 }, requests)).toBe("hire");
+  });
+  it("ไปราชการหรือไม่พบยอด คืน null", () => {
+    expect(budgetKindFor({ description: "จ่ายเงินกิจกรรมทดสอบเดินทาง", amount: 444 }, requests)).toBeNull();
+    expect(budgetKindFor({ description: "อะไรก็ได้", amount: 1 }, requests)).toBeNull();
+  });
+  it("ยอดซ้ำ ใช้ชื่อรายการแยก", () => {
+    const dup = [req("ซื้อของทดสอบ", 500, "จัดซื้อ"), req("จ้างงานทดสอบ", 500, "จัดจ้าง")];
+    expect(budgetKindFor({ description: "จ่ายเงินจ้างงานทดสอบ", amount: 500 }, dup)).toBe("hire");
   });
 });
