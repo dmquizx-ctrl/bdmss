@@ -129,4 +129,13 @@ describe("คำขอไปราชการจากระบบงบปร�
     expect(m.via).toBe("auto");
     expect(matchTravelRequest(e, [a, b], { linkedId: "17" }).via).toBe("linked");
   });
+  it("ยอดและชื่อซ้ำกัน แยกด้วยยอด/วันที่เบิกจริงที่บันทึกไว้", () => {
+    const a = { ...r("17", 400, "ค่าเบี้ยเลี้ยง"), disbursement: { amount: 400, date: "2026-12-04" } };
+    const b = r("18", 400, "ค่าเบี้ยเลี้ยง");
+    const m = matchTravelRequest({ description: "จ่ายเงินค่าเบี้ยเลี้ยง", amount: 400, date: "2026-12-04" }, [b, a]);
+    expect(m.request?.id).toBe("17");
+    expect(m.via).toBe("disbursed");
+    // วันที่ไม่ตรงแต่มีคำขอเดียวที่เบิกแล้ว: ให้คนยืนยัน
+    expect(matchTravelRequest({ description: "x", amount: 400, date: "2026-12-05" }, [b, a]).via).toBe("auto");
+  });
 });
