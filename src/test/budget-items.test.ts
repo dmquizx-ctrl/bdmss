@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { budgetKindFor, kindFromBudgetType, travelRequestFor, matchByAmount, splitByMonth, splitUtilityItems } from "@/lib/budget-items";
+import { budgetKindFor, kindFromBudgetType, travelRequestFor, matchTravelRequest, requestNoKey, matchByAmount, splitByMonth, splitUtilityItems } from "@/lib/budget-items";
 
 const items = [
   { name: "ค่าไฟฟ้า", amount: 4634.95 },
@@ -110,5 +110,23 @@ describe("คำขอไปราชการจากระบบงบปร�
     const list = [r("1", 800, "ค่าพาหนะเดินทาง"), r("2", 500, "ประชุมเขต")];
     const e = { description: "จ่ายเงินโครงการพัฒนาบุคลากร กิจกรรมค่าเบี้ยเลี้ยงและที่พัก ค่าพาหนะเดินทาง", amount: 400 };
     expect(travelRequestFor(e, list)?.id).toBe("1");
+  });
+  it("เลขคำขอในรายการจับคู่แน่นอน แม้ยอดและชื่อซ้ำกัน", () => {
+    const a = { ...r("17", 400, "ค่าเบี้ยเลี้ยง"), requestNo: "ดม017/2570" };
+    const b = { ...r("18", 400, "ค่าเบี้ยเลี้ยง"), requestNo: "ดม018/2570" };
+    const m = matchTravelRequest({ description: "จ่ายเงิน ค่าเบี้ยเลี้ยง (ดม 018/2570)", amount: 400 }, [a, b]);
+    expect(m.request?.id).toBe("18");
+    expect(m.via).toBe("key");
+    expect(requestNoKey("ดม017/2570")).toBe("17/2570");
+  });
+  it("ยอด/ชื่อซ้ำและไม่มีเลขคำขอ ต้องไม่เดา · คำขอที่ผูกแล้วไม่ถูกเสนอซ้ำ", () => {
+    const a = r("17", 400, "ค่าเบี้ยเลี้ยง");
+    const b = r("18", 400, "ค่าเบี้ยเลี้ยง");
+    const e = { description: "จ่ายเงินค่าเบี้ยเลี้ยง", amount: 400 };
+    expect(matchTravelRequest(e, [a, b]).request).toBeNull();
+    const m = matchTravelRequest(e, [a, b], { exclude: new Set(["17"]) });
+    expect(m.request?.id).toBe("18");
+    expect(m.via).toBe("auto");
+    expect(matchTravelRequest(e, [a, b], { linkedId: "17" }).via).toBe("linked");
   });
 });
