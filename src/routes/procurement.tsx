@@ -21,7 +21,8 @@ import {
 } from "@/components/procurement/documents";
 import { BudgetFill } from "@/components/procurement/budget-fill";
 import { getBudgetKinds, getUtilityBudget, type UtilityBudget } from "@/lib/budget.functions";
-import { budgetKindFor, fiscalMonthName, fiscalMonthOf, sumActual } from "@/lib/budget-items";
+import { budgetKindFor, fiscalMonthName, fiscalMonthOf, sumActual, travelRequestFor, type BudgetRequest } from "@/lib/budget-items";
+import { TravelPanel } from "@/components/procurement/travel-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -212,6 +213,7 @@ function ProcurementPage() {
   const descKey = (e: LedgerEntry) => e.description.replace(/\s+/g, "");
   // ประเภทจัดซื้อ/จัดจ้างที่ดึงจากระบบงบประมาณ (จับคู่ด้วยยอดเงิน + ชื่อรายการ)
   const [budgetKinds, setBudgetKinds] = useState<Record<string, "buy" | "hire" | "travel">>({});
+  const [budgetRequests, setBudgetRequests] = useState<BudgetRequest[]>([]);
   const [budgetKindInfo, setBudgetKindInfo] = useState<{ state: "idle" | "loading" | "ok" | "error"; total: number; typed: number; keys: string[]; error: string }>({ state: "idle", total: 0, typed: 0, keys: [], error: "" });
   useEffect(() => {
     if (ledger.status !== "ok" || !ledger.entries.length) return;
@@ -230,6 +232,7 @@ function ProcurementPage() {
           if (k) found[e.ref] = k;
         }
         setBudgetKinds(found);
+        setBudgetRequests(requests);
         setBudgetKindInfo({ state: "ok", total: requests.length, typed: requests.filter((q) => q.type).length, keys: Array.from(new Set(ok.flatMap((v) => v.keys))), error: "" });
       });
     return () => { alive = false; };
@@ -295,6 +298,19 @@ function ProcurementPage() {
           history={utilHistoryFor(entry)}
           update={(patch) => setUtilJobs((all) => ({ ...all, [entry.ref]: { ...uj, ...patch } }))}
           settings={settings}
+          onBack={() => setSelected(null)}
+        />
+      </AppShell>
+    );
+  }
+
+  if (entry && kindOf(entry) === "travel") {
+    return (
+      <AppShell>
+        <TravelPanel
+          entry={entry}
+          request={travelRequestFor(entry, budgetRequests)}
+          loading={budgetKindInfo.state === "loading"}
           onBack={() => setSelected(null)}
         />
       </AppShell>
