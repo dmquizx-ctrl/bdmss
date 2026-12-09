@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { mapLedgerRows, parseCsv } from "@/lib/ledger";
-import { addDaysIso, evidenceCountFor, formatThaiDate, guessJobKind, projectLabel, thaiBahtText, thaiMonthsText, toThaiDigits } from "@/lib/procurement-utils";
+import { addDaysIso, evidenceCountFor, formatThaiDate, guessJobKind, interestReturnMemoDefaults, projectLabel, thaiBahtText, thaiMonthsText, toThaiDigits } from "@/lib/procurement-utils";
 
 describe("procurement utils", () => {
   it("reads baht amounts in Thai", () => {
@@ -20,6 +20,8 @@ describe("procurement utils", () => {
     expect(guessJobKind("ซื้อวัสดุสำนักงาน")).toBe("buy");
     expect(guessJobKind("จ้างซ่อมแอร์")).toBe("hire");
     expect(guessJobKind("จ่ายเงินโครงการทัศนศึกษา")).toBe("unknown");
+    expect(guessJobKind("จ่ายเงินดอกเบี้ยคืนคลัง")).toBe("memo");
+    expect(guessJobKind("จ่ายเงินคืน อบต")).toBe("memo");
   });
 });
 
@@ -39,6 +41,12 @@ describe("ชุดเอกสารสาธารณูปโภค", () => {
   it("แปลงเลขอารบิกเป็นเลขไทย", () => {
     expect(toThaiDigits("คม008/2570 วันที่ 8 ธ.ค. 2569")).toBe("คม๐๐๘/๒๕๗๐ วันที่ ๘ ธ.ค. ๒๕๖๙");
     expect(toThaiDigits("ไม่มีตัวเลข")).toBe("ไม่มีตัวเลข");
+  });
+  it("ข้อความตั้งต้นบันทึกคืนดอกเบี้ย ใส่ยอดเงินและตัวอักษรให้ตรง", () => {
+    const m = interestReturnMemoDefaults(52.43, "โรงเรียนบ้านดอนมูล");
+    expect(m.enclosure).toBe("เงินดอกเบี้ยเงินอุดหนุนค่าอาหารกลางวัน จำนวน 52.43 บาท (ห้าสิบสองบาทสี่สิบสามสตางค์)");
+    expect(m.paragraphs).toHaveLength(3);
+    expect(m.paragraphs[1]).toContain("โรงเรียนบ้านดอนมูลขอส่งคืนเงินดอกเบี้ย");
   });
   it("ใส่คำว่าโครงการให้พอดี ไม่ซ้ำ", () => {
     expect(projectLabel("ทัศนศึกษา")).toBe("โครงการทัศนศึกษา");
