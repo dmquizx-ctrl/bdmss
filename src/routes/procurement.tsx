@@ -173,6 +173,8 @@ function ProcurementPage() {
     status: "loading", entries: [], source: "", error: "", rawCount: 0, columns: [], sample: null,
   });
   const [kinds, setKinds] = usePersistent<Record<string, JobKind>>("bdmss.kinds.v1", {});
+  // จำประเภทที่เลือกไว้ตาม "ชื่อรายการ" — รายการอื่นที่ชื่อเหมือนกันจะถูกจัดประเภทให้อัตโนมัติ
+  const [kindsByDesc, setKindsByDesc] = usePersistent<Record<string, JobKind>>("bdmss.kindsbydesc.v1", {});
   const [jobs, setJobs] = usePersistent<Record<string, Job>>("bdmss.jobs.v1", {});
   const [rawSettings, setSettings] = usePersistent<Settings>("bdmss.docsettings.v1", defaultSettings);
   const settings: Settings = { ...defaultSettings, ...rawSettings };
@@ -207,7 +209,17 @@ function ProcurementPage() {
     }
   }
 
-  const kindOf = (e: LedgerEntry): JobKind => kinds[e.ref] ?? guessJobKind(`${e.typeText} ${e.description}`);
+  const descKey = (e: LedgerEntry) => e.description.replace(/\s+/g, "");
+  const kindOf = (e: LedgerEntry): JobKind => kinds[e.ref] ?? kindsByDesc[descKey(e)] ?? guessJobKind(`${e.typeText} ${e.description}`);
+  const chooseKind = (e: LedgerEntry, kind: JobKind) => {
+    setKinds((all) => ({ ...all, [e.ref]: kind }));
+    // เลือกประเภทจริง (ไม่ใช่ "ยังไม่จัดประเภท") -> จำไว้ใช้กับรายการชื่อเดียวกันทั้งหมด
+    setKindsByDesc((all) => {
+      const next = { ...all };
+      if (kind === "unknown") delete next[descKey(e)]; else next[descKey(e)] = kind;
+      return next;
+    });
+  };
   const months = useMemo(
     () => Array.from(new Set(ledger.entries.map((e) => e.date.slice(0, 7)).filter(Boolean))).sort().reverse(),
     [ledger.entries],
@@ -286,21 +298,35 @@ function ProcurementPage() {
 
   if (entry) {
     const lastJob = Object.values(jobs).at(-1);
+    // งานที่ทำไว้แล้วของรายการชื่อเดียวกัน (ล่าสุดก่อน) — ดึงผู้ขาย/ผู้ตรวจรับ/จำนวนวัน/รายการสินค้ามาใช้อัตโนมัติ
+    const similar = ledger.entries
+      .filter((x) => x.ref !== entry.ref && descKey(x) === descKey(entry) && jobs[x.ref])
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .map((x) => jobs[x.ref])[0];
+    const src = similar ?? lastJob;
+    const isBlankItems = (its: DocItem[]) => its.length === 1 && !its[0].name.trim() && !its[0].price;
+    const itemsTotal = (its: DocItem[]) => Math.round(its.reduce((t, i) => t + i.qty * i.price, 0) * 100) / 100;
+    const project0 = similar?.project || defaultProjectName(entry.description);
+    // รายการสินค้าอัตโนมัติ: ใช้ของงานชื่อเดียวกันถ้ายอดรวมตรงกับยอดในทะเบียน ไม่งั้นใส่เป็น 1 รายการเท่ายอดทะเบียน
+    const autoItems: DocItem[] = similar && !isBlankItems(similar.items) && itemsTotal(similar.items) === Math.round(entry.amount * 100) / 100
+      ? similar.items.map((i) => ({ ...i }))
+      : [{ name: `วัสดุอุปกรณ์สำหรับ${projectLabel(project0)}`, qty: 1, unit: "รายการ", price: entry.amount }];
     const baseJob: Job = jobs[entry.ref] ?? {
-      project: defaultProjectName(entry.description),
-      purpose: "ใช้ในการจัดกิจกรรมตามโครงการ",
-      days: 5,
+      project: project0,
+      purpose: similar?.purpose || "ใช้ในการจัดกิจกรรมตามโครงการ",
+      days: similar?.days ?? 5,
       docDate: entry.date || toIsoDate(new Date()),
-      inspectDate: addDaysIso(entry.date || toIsoDate(new Date()), 4),
-      vatIncluded: true,
-      vendor: lastJob ? { ...emptyVendor, ...lastJob.vendor, quoteNo: "", quoteDate: "", deliveryNoteNo: "" } : emptyVendor,
-      items: [{ name: "", qty: 1, unit: "", price: 0 }],
-      inspector: lastJob?.inspector ?? settings.inspector,
-      requester: lastJob?.requester ?? settings.requester,
+      inspectDate: addDaysIso(entry.date || toIsoDate(new Date()), (similar?.days ?? 5) - 1),
+      vatIncluded: similar?.vatIncluded ?? true,
+      vendor: src ? { ...emptyVendor, ...src.vendor, quoteNo: "", quoteDate: "", deliveryNoteNo: "" } : emptyVendor,
+      items: autoItems,
+      inspector: src?.inspector ?? settings.inspector,
+      requester: src?.requester ?? settings.requester,
       done: false,
     };
     // วันที่ทำเอกสารยึดวันที่เบิกจากทะเบียนคู่จ่ายเสมอ (ไม่ใช้ค่าที่เคยบันทึกไว้)
-    const job: Job = { ...baseJob, docDate: entry.date || baseJob.docDate };
+    // รายการสินค้าที่ยังว่าง (เคยเปิดไว้แต่ไม่ได้กรอก) ให้เติมอัตโนมัติ
+    const job: Job = { ...baseJob, docDate: entry.date || baseJob.docDate, items: isBlankItems(baseJob.items) ? autoItems : baseJob.items };
     const update = (patch: Partial<Job>) => setJobs((all) => ({ ...all, [entry.ref]: { ...job, ...patch } }));
     return (
       <AppShell>
@@ -429,7 +455,7 @@ function ProcurementPage() {
                     <td className="p-3">{e.description}{jobs[e.ref]?.done ? <Badge className="ml-2">ทำเอกสารแล้ว</Badge> : null}</td>
                     <td className="p-3 text-right tabular-nums">{formatMoney(e.amount)}</td>
                     <td className="p-3">
-                      <select className="h-8 rounded-md border bg-background px-1 text-xs" value={k} onChange={(ev) => setKinds((all) => ({ ...all, [e.ref]: ev.target.value as JobKind }))}>
+                      <select className="h-8 rounded-md border bg-background px-1 text-xs" value={k} onChange={(ev) => chooseKind(e, ev.target.value as JobKind)}>
                         <option value="unknown">{kindLabel.unknown}</option>
                         <option value="buy">{kindLabel.buy}</option>
                         <option value="hire">{kindLabel.hire}</option>
