@@ -23,6 +23,7 @@ import { BudgetFill } from "@/components/procurement/budget-fill";
 import { getBudgetKinds, getUtilityBudget, type UtilityBudget } from "@/lib/budget.functions";
 import { budgetKindFor, fiscalMonthName, fiscalMonthOf, sumActual, matchTravelRequest, type BudgetRequest } from "@/lib/budget-items";
 import { TravelPanel } from "@/components/procurement/travel-panel";
+import { STAFF_NAMES, POSITION_OPTIONS, getStaffPosition, isStaffName, rememberStaffPosition } from "@/lib/budgetdm-print/staff";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -167,6 +168,45 @@ function Field({ label, children, className = "" }: { label: string; children: R
       {children}
     </label>
   );
+}
+
+/** ช่องชื่อบุคลากร: เลือกจากรายชื่อครู (เติมตำแหน่งให้อัตโนมัติ) หรือเลือก "อื่น ๆ" เพื่อพิมพ์เอง */
+function StaffPersonFields({
+  nameLabel, posLabel, value, onChange,
+}: { nameLabel: string; posLabel: string; value: Person; onChange: (p: Person) => void }) {
+  const [custom, setCustom] = useState(false);
+  const known = isStaffName(value.name);
+  const isCustom = custom || (value.name.trim() !== "" && !known);
+  return (
+    <>
+      <Field label={nameLabel}>
+        <select
+          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+          value={isCustom ? CUSTOM_PAYER : value.name}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === CUSTOM_PAYER) { setCustom(true); onChange({ ...value, name: "" }); return; }
+            setCustom(false);
+            onChange({ name: v, pos: v ? getStaffPosition(v) || value.pos : value.pos });
+          }}
+        >
+          <option value="">— เลือกรายชื่อ —</option>
+          {STAFF_NAMES.map((n) => <option key={n} value={n}>{n}</option>)}
+          <option value={CUSTOM_PAYER}>อื่น ๆ (พิมพ์ชื่อเอง)</option>
+        </select>
+        {isCustom && (
+          <Input className="mt-2" autoFocus placeholder="พิมพ์ชื่อ-สกุล" value={value.name} onChange={(e) => onChange({ ...value, name: e.target.value })} />
+        )}
+      </Field>
+      <Field label={posLabel}>
+        <Input list="position-list" value={value.pos} onChange={(e) => { rememberStaffPosition(value.name, e.target.value); onChange({ ...value, pos: e.target.value }); }} />
+      </Field>
+    </>
+  );
+}
+function PositionDatalist() {
+  const all = Array.from(new Set([...POSITION_OPTIONS, "ผู้อำนวยการโรงเรียน", "ครูอัตราจ้าง", "เจ้าหน้าที่ธุรการ", "นักการภารโรง"]));
+  return <datalist id="position-list">{all.map((n) => <option key={n} value={n} />)}</datalist>;
 }
 
 function ProcurementPage() {
@@ -651,10 +691,9 @@ function Editor({
             <Field label="วันที่ทำเอกสาร (ตามวันที่เบิกในทะเบียนคู่จ่าย)"><Input type="date" value={job.docDate} readOnly disabled /></Field>
             <Field label="วันที่ตรวจรับ/เบิก"><Input type="date" value={job.inspectDate} onChange={(e) => update({ inspectDate: e.target.value })} /></Field>
             <Field label="ส่งมอบภายใน (วัน)"><Input type="number" min={1} value={job.days} onChange={(e) => update({ days: Number(e.target.value) || 1 })} /></Field>
-            <Field label="ผู้ตรวจรับพัสดุ (ชื่อ)"><Input value={job.inspector.name} onChange={(e) => update({ inspector: { ...job.inspector, name: e.target.value } })} /></Field>
-            <Field label="ตำแหน่งผู้ตรวจรับ"><Input value={job.inspector.pos} onChange={(e) => update({ inspector: { ...job.inspector, pos: e.target.value } })} /></Field>
-            <Field label="ผู้เบิก (ชื่อ)"><Input value={job.requester.name} onChange={(e) => update({ requester: { ...job.requester, name: e.target.value } })} /></Field>
-            <Field label="ตำแหน่งผู้เบิก"><Input value={job.requester.pos} onChange={(e) => update({ requester: { ...job.requester, pos: e.target.value } })} /></Field>
+            <StaffPersonFields nameLabel="ผู้ตรวจรับพัสดุ (ชื่อ)" posLabel="ตำแหน่งผู้ตรวจรับ" value={job.inspector} onChange={(p) => update({ inspector: p })} />
+            <StaffPersonFields nameLabel="ผู้เบิก (ชื่อ)" posLabel="ตำแหน่งผู้เบิก" value={job.requester} onChange={(p) => update({ requester: p })} />
+            <PositionDatalist />
           </CardContent>
         </Card>
 
