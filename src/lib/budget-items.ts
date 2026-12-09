@@ -7,11 +7,12 @@ export type BudgetRequest = {
 };
 
 /** ประเภทในระบบงบประมาณ -> ประเภทในหน้าทำเอกสาร (ประเภทอื่น เช่น ไปราชการ ไม่ใช่งานจัดซื้อจัดจ้าง) */
-export function kindFromBudgetType(type: string | undefined): "buy" | "hire" | "other" | null {
+export function kindFromBudgetType(type: string | undefined): "buy" | "hire" | "travel" | "other" | null {
   const t = (type ?? "").trim();
   if (!t) return null;
   if (t.includes("จัดซื้อ") || t.includes("จัดชื้อ")) return "buy";
   if (t.includes("จัดจ้าง")) return "hire";
+  if (t.includes("ไปราชการ")) return "travel";
   return "other";
 }
 
@@ -22,7 +23,7 @@ const normText = (s: string) => s.replace(/^จ่ายเงิน/, "").repla
  * จับคู่ด้วยยอดเงินระดับสตางค์ ถ้ายอดซ้ำหลายคำขอให้ดูชื่อรายการที่ตรงกัน
  * ไม่แน่ใจ (ประเภทขัดกัน / ไม่พบ / ไม่ใช่จัดซื้อจัดจ้าง) คืน null ให้ใช้วิธีเดาเดิม
  */
-export function budgetKindFor(entry: { description: string; amount: number }, requests: BudgetRequest[]): "buy" | "hire" | null {
+export function budgetKindFor(entry: { description: string; amount: number }, requests: BudgetRequest[]): "buy" | "hire" | "travel" | null {
   const sameAmount = requests.filter((r) => satang(r.amount) === satang(entry.amount) && kindFromBudgetType(r.type));
   if (!sameAmount.length) return null;
   const d = normText(entry.description);
@@ -34,7 +35,7 @@ export function budgetKindFor(entry: { description: string; amount: number }, re
   const kinds = new Set(pool.map((r) => kindFromBudgetType(r.type)));
   if (kinds.size !== 1) return null;
   const k = [...kinds][0];
-  return k === "buy" || k === "hire" ? k : null;
+  return k === "buy" || k === "hire" || k === "travel" ? k : null;
 }
 export type UtilAmounts = { water: number; electric: number; internet: number; misc: number };
 
