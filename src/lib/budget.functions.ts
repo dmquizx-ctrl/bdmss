@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { findUtilityProject, type BudgetRequest, type MonthActual } from "@/lib/budget-items";
+import { findUtilityProject, type BudgetRequest, type MonthActual, type TravelRequest } from "@/lib/budget-items";
 
 const BUDGET_URL = "https://budgetdm.lovable.app/api/public/finance-export";
 
@@ -18,6 +18,26 @@ function typeOf(r: Record<string, unknown>): string {
     if (typeof v === "string" && v.length <= 20 && TYPE_WORDS.test(v)) return v.trim();
   }
   return "";
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const nm = (v: unknown) => Number(v) || 0;
+
+function travelOf(r: Record<string, unknown>): TravelRequest | undefined {
+  const t = r["travel"];
+  if (!t || typeof t !== "object") return undefined;
+  const o = t as Record<string, unknown>;
+  const list = Array.isArray(o["travelers"]) ? (o["travelers"] as Record<string, unknown>[]) : [];
+  const first = list[0]?.["trip"];
+  return {
+    department: str(o["department"]), project: str(o["project"]), activity: str(o["activity"]), purpose: str(o["purpose"]),
+    fundType: str(o["fund_type"]), responsible: str(o["responsible"]),
+    travelers: list.map((p) => ({
+      name: str(p["name"]), position: str(p["position"]), days: nm(p["days"]), allowance: nm(p["allowance"]), lodging: nm(p["lodging"]),
+      transport: nm(p["transport"]), other: nm(p["other"]), note: str(p["note"]), total: nm(p["total"]),
+    })),
+    trip: first && typeof first === "object" ? (first as Record<string, unknown>) : {},
+  };
 }
 
 async function fetchBudgetRequests(fiscalYear: number): Promise<{ requests: BudgetRequest[]; keys: string[] }> {
@@ -54,6 +74,8 @@ async function fetchBudgetRequests(fiscalYear: number): Promise<{ requests: Budg
     keys: Array.from(new Set(rows.flatMap((r) => Object.keys(r)))),
     requests: rows.map((r) => ({
       type: typeOf(r),
+      requestNo: str(r["request_no"]),
+      travel: travelOf(r),
       id: String(r["id"] ?? ""),
       date: String(r["date"] ?? ""),
       description: String(r["description"] ?? ""),
