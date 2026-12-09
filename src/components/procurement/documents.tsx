@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 
 import { formatMoney, formatThaiDate, parseIsoDate, projectLabel, stripLead, thaiBahtText, thaiMonthsText, toThaiDigits } from "@/lib/procurement-utils";
 
@@ -49,9 +49,24 @@ function dateParts(iso: string) {
 }
 
 /* ---------- องค์ประกอบพื้นฐานของแบบฟอร์ม ---------- */
-function Page({ children, tight, land, memo, extra, innerRef }: { children: ReactNode; tight?: boolean; land?: boolean; memo?: boolean; extra?: string; innerRef?: Ref<HTMLElement> }) {
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+/** แปลงเลขอารบิกในข้อความทั้งหมดของกล่องนี้เป็นเลขไทย (หนังสือราชการใช้เลขไทย) */
+function applyThaiDigits(root: HTMLElement) {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = n.nodeValue ?? "";
+    const th = toThaiDigits(t);
+    if (th !== t) n.nodeValue = th;
+  }
+}
+
+/** เอกสารทุกหน้าใช้เลขไทย: แปลงเลขอารบิกในข้อความทั้งหน้าหลังวาดเสร็จ (ติดไปตอนพิมพ์ด้วย) */
+function Page({ children, tight, land, memo, extra }: { children: ReactNode; tight?: boolean; land?: boolean; memo?: boolean; extra?: string }) {
+  const ref = useRef<HTMLElement>(null);
+  useIsoLayoutEffect(() => { if (ref.current) applyThaiDigits(ref.current); });
   return (
-    <section ref={innerRef} className={["doc-page", tight ? "tight" : "", land ? "land" : "", memo ? "memo" : "", extra ?? ""].filter(Boolean).join(" ")}>
+    <section ref={ref} className={["doc-page", tight ? "tight" : "", land ? "land" : "", memo ? "memo" : "", extra ?? ""].filter(Boolean).join(" ")}>
       <div className="doc-fit">{children}</div>
     </section>
   );
@@ -179,18 +194,6 @@ function Approve({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
-const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
-
-/** แปลงเลขอารบิกในข้อความทั้งหมดของกล่องนี้เป็นเลขไทย (หนังสือราชการใช้เลขไทย) */
-function applyThaiDigits(root: HTMLElement) {
-  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const t = n.nodeValue ?? "";
-    const th = toThaiDigits(t);
-    if (th !== t) n.nodeValue = th;
-  }
-}
-
 /**
  * บันทึกข้อความตามหนังสือสำนักนายกรัฐมนตรี ที่ นร 0106/ว 2019
  *  - ครุฑสูง 1.5 ซม. · "บันทึกข้อความ" 29pt หนา · ส่วนราชการ/ที่/วันที่/เรื่อง หนา 20pt · เนื้อความ 16pt · เลขไทย
@@ -199,10 +202,8 @@ function Memo({
   school, no, date, subject, to, children,
 }: { school: string; no: string; date: string; subject: string; to: string; children: ReactNode }) {
   const d = dateParts(date);
-  const ref = useRef<HTMLElement>(null);
-  useIsoLayoutEffect(() => { if (ref.current) applyThaiDigits(ref.current); });
   return (
-    <Page memo innerRef={ref}>
+    <Page memo>
       <div className="doc-memo-head">
         <img src="/doc-logo.jpg" alt="ตราครุฑ" className="doc-logo" />
         <h1>บันทึกข้อความ</h1>
