@@ -37,6 +37,7 @@ function travelOf(r: Record<string, unknown>): TravelRequest | undefined {
       transport: nm(p["transport"]), other: nm(p["other"]), note: str(p["note"]), total: nm(p["total"]),
     })),
     trip: first && typeof first === "object" ? (first as Record<string, unknown>) : {},
+    draft: o["draft"] && typeof o["draft"] === "object" ? (o["draft"] as Record<string, unknown>) : {},
   };
 }
 
