@@ -21,7 +21,7 @@ import {
 } from "@/components/procurement/documents";
 import { BudgetFill } from "@/components/procurement/budget-fill";
 import { getBudgetKinds, getUtilityBudget, type UtilityBudget } from "@/lib/budget.functions";
-import { budgetKindFor, fiscalMonthName, fiscalMonthOf, sumActual, travelRequestFor, type BudgetRequest } from "@/lib/budget-items";
+import { budgetKindFor, fiscalMonthName, fiscalMonthOf, sumActual, matchTravelRequest, type BudgetRequest } from "@/lib/budget-items";
 import { TravelPanel } from "@/components/procurement/travel-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -213,6 +213,8 @@ function ProcurementPage() {
   const descKey = (e: LedgerEntry) => e.description.replace(/\s+/g, "");
   // ประเภทจัดซื้อ/จัดจ้างที่ดึงจากระบบงบประมาณ (จับคู่ด้วยยอดเงิน + ชื่อรายการ)
   const [budgetKinds, setBudgetKinds] = useState<Record<string, "buy" | "hire" | "travel">>({});
+  // รายการทะเบียน (เลข บค) -> รหัสคำขอไปราชการที่เจ้าหน้าที่ยืนยันแล้ว
+  const [travelLinks, setTravelLinks] = usePersistent<Record<string, string>>("bdmss.travellinks.v1", {});
   const [budgetRequests, setBudgetRequests] = useState<BudgetRequest[]>([]);
   const [budgetKindInfo, setBudgetKindInfo] = useState<{ state: "idle" | "loading" | "ok" | "error"; total: number; typed: number; keys: string[]; error: string }>({ state: "idle", total: 0, typed: 0, keys: [], error: "" });
   useEffect(() => {
@@ -309,8 +311,15 @@ function ProcurementPage() {
       <AppShell>
         <TravelPanel
           entry={entry}
-          matched={travelRequestFor(entry, budgetRequests)}
+          match={matchTravelRequest(entry, budgetRequests, {
+            linkedId: travelLinks[entry.ref],
+            extraText: entry.typeText,
+            exclude: new Set(Object.entries(travelLinks).filter(([ref]) => ref !== entry.ref).map(([, id]) => id)),
+          })}
           requests={budgetRequests}
+          usedIds={new Map(Object.entries(travelLinks).filter(([ref]) => ref !== entry.ref).map(([ref, id]) => [id, ref]))}
+          onLink={(id) => setTravelLinks((all) => ({ ...all, [entry.ref]: id }))}
+          onUnlink={() => setTravelLinks((all) => { const { [entry.ref]: _drop, ...rest } = all; return rest; })}
           loading={budgetKindInfo.state === "loading"}
           onBack={() => setSelected(null)}
         />
