@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type Ref } from "react";
 
 import { formatMoney, formatThaiDate, parseIsoDate, projectLabel, stripLead, thaiBahtText, thaiMonthsText, toThaiDigits } from "@/lib/procurement-utils";
 
@@ -49,24 +49,9 @@ function dateParts(iso: string) {
 }
 
 /* ---------- องค์ประกอบพื้นฐานของแบบฟอร์ม ---------- */
-const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
-
-/** แปลงเลขอารบิกในข้อความทั้งหมดของกล่องนี้เป็นเลขไทย (หนังสือราชการใช้เลขไทย) */
-function applyThaiDigits(root: HTMLElement) {
-  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const t = n.nodeValue ?? "";
-    const th = toThaiDigits(t);
-    if (th !== t) n.nodeValue = th;
-  }
-}
-
-/** เอกสารทุกหน้าใช้เลขไทย: แปลงเลขอารบิกในข้อความทั้งหน้าหลังวาดเสร็จ (ติดไปตอนพิมพ์ด้วย) */
-function Page({ children, tight, land, memo, extra }: { children: ReactNode; tight?: boolean; land?: boolean; memo?: boolean; extra?: string }) {
-  const ref = useRef<HTMLElement>(null);
-  useIsoLayoutEffect(() => { if (ref.current) applyThaiDigits(ref.current); });
+function Page({ children, tight, land, memo, extra, innerRef }: { children: ReactNode; tight?: boolean; land?: boolean; memo?: boolean; extra?: string; innerRef?: Ref<HTMLElement> }) {
   return (
-    <section ref={ref} className={["doc-page", tight ? "tight" : "", land ? "land" : "", memo ? "memo" : "", extra ?? ""].filter(Boolean).join(" ")}>
+    <section ref={innerRef} className={["doc-page", tight ? "tight" : "", land ? "land" : "", memo ? "memo" : "", extra ?? ""].filter(Boolean).join(" ")}>
       <div className="doc-fit">{children}</div>
     </section>
   );
@@ -194,6 +179,18 @@ function Approve({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+/** แปลงเลขอารบิกในข้อความทั้งหมดของกล่องนี้เป็นเลขไทย (หนังสือราชการใช้เลขไทย) */
+function applyThaiDigits(root: HTMLElement) {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = n.nodeValue ?? "";
+    const th = toThaiDigits(t);
+    if (th !== t) n.nodeValue = th;
+  }
+}
+
 /**
  * บันทึกข้อความตามหนังสือสำนักนายกรัฐมนตรี ที่ นร 0106/ว 2019
  *  - ครุฑสูง 1.5 ซม. · "บันทึกข้อความ" 29pt หนา · ส่วนราชการ/ที่/วันที่/เรื่อง หนา 20pt · เนื้อความ 16pt · เลขไทย
@@ -202,8 +199,10 @@ function Memo({
   school, no, date, subject, to, children,
 }: { school: string; no: string; date: string; subject: string; to: string; children: ReactNode }) {
   const d = dateParts(date);
+  const ref = useRef<HTMLElement>(null);
+  useIsoLayoutEffect(() => { if (ref.current) applyThaiDigits(ref.current); });
   return (
-    <Page memo>
+    <Page memo innerRef={ref}>
       <div className="doc-memo-head">
         <img src="/doc-logo.jpg" alt="ตราครุฑ" className="doc-logo" />
         <h1>บันทึกข้อความ</h1>
@@ -223,21 +222,23 @@ function Memo({
 }
 
 /** บล็อกลายเซ็น: "ลงชื่อ ........ [label]" แล้วชื่ออยู่กึ่งกลางเส้นประพอดี · ตำแหน่ง/วันที่จัดกึ่งกลางเทียบกับบรรทัดที่ยาวที่สุด · ชิดขวาของหน้า */
-function Sign({ label, p, date }: { label: string; p: Person; date?: string }) {
-  const cols: CSSProperties = {
-    gridTemplateColumns: `auto minmax(var(--sig-fill,40mm),max-content)${label ? " auto" : ""}`,
-  };
+function Sign({ label, p, date, aligned }: { label: string; p: Person; date?: string; aligned?: boolean }) {
+  // aligned: ใช้ความกว้างคอลัมน์คงที่ (เส้นประ/ป้ายตำแหน่ง) เพื่อให้เจ้าหน้าที่ · หัวหน้า · ผู้อำนวยการ ตรงกันทุกบล็อก
+  const labelCol = aligned || !!label;
+  const cols: CSSProperties = aligned
+    ? { gridTemplateColumns: "auto 58mm 38mm" }
+    : { gridTemplateColumns: `auto minmax(var(--sig-fill,40mm),max-content)${label ? " auto" : ""}` };
   return (
     <div className="doc-sign">
       <div className="doc-sig-grid" style={cols}>
         <span>ลงชื่อ</span>
         <span className="doc-sig-fill" />
-        {label ? <span>{label}</span> : null}
+        {labelCol ? <span style={aligned ? { textAlign: "left", paddingLeft: "1mm" } : undefined}>{label}</span> : null}
         <span />
         <span className="doc-sig-name">({p.name || "..................................."})</span>
-        {label ? <span /> : null}
-        {p.pos ? <><span /><span className="doc-sig-name">ตำแหน่ง {p.pos}</span>{label ? <span /> : null}</> : null}
-        {date ? <><span /><span className="doc-sig-name">วันที่ {formatThaiDate(date)}</span>{label ? <span /> : null}</> : null}
+        {labelCol ? <span /> : null}
+        {p.pos ? <><span /><span className="doc-sig-name">ตำแหน่ง {p.pos}</span>{labelCol ? <span /> : null}</> : null}
+        {date ? <><span /><span className="doc-sig-name">วันที่ {formatThaiDate(date)}</span>{labelCol ? <span /> : null}</> : null}
       </div>
     </div>
   );
@@ -288,15 +289,15 @@ function PurchaseRequest({ d }: { d: DocData }) {
       <p className="indent">จึงเรียนมาเพื่อโปรดพิจารณา หากเห็นชอบโปรดดำเนินการ ดังนี้</p>
       <Opt on>เห็นชอบในรายงานขอซื้อดังกล่าวข้างต้น</Opt>
       <Opt on>อนุมัติแต่งตั้งผู้ตรวจรับพัสดุตามที่เสนอในข้อ 8</Opt>
-      <Sign label="เจ้าหน้าที่" p={{ name: d.officer.name, pos: "" }} date={d.docDate} />
+      <Sign aligned label="เจ้าหน้าที่" p={{ name: d.officer.name, pos: "" }} date={d.docDate} />
       <Approve title="ความเห็นหัวหน้าเจ้าหน้าที่">
         <Opt on>ตรวจสอบแล้ว เห็นควรดำเนินการตามเสนอ</Opt>
-        <Sign label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.docDate} />
+        <Sign aligned label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.docDate} />
       </Approve>
       <Approve title="คำสั่งผู้อำนวยการ">
         <Opt>เห็นชอบและอนุมัติ</Opt>
         <Reason label="ไม่อนุมัติ เนื่องจาก" />
-        <Sign label="" p={d.director} />
+        <Sign aligned label="" p={d.director} date={d.docDate} />
       </Approve>
     </MemoOf>
   );
@@ -377,16 +378,16 @@ function Result({ d }: { d: DocData }) {
         อนุมัติให้สั่งซื้อจาก {dots(d.vendor.name)} ในวงเงิน {amt} บาท ({text}) กำหนดส่งมอบภายใน {d.days} วัน
       </Opt>
       <Opt on>ลงนามในใบสั่งซื้อ ดังเอกสารแนบ</Opt>
-      <Sign label="เจ้าหน้าที่" p={{ name: d.officer.name, pos: "" }} date={d.docDate} />
+      <Sign aligned label="เจ้าหน้าที่" p={{ name: d.officer.name, pos: "" }} date={d.docDate} />
       <Approve title="ความเห็นหัวหน้าเจ้าหน้าที่">
         <Opt on>ตรวจสอบแล้ว เห็นควรอนุมัติตามเสนอ</Opt>
-        <Sign label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.docDate} />
+        <Sign aligned label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.docDate} />
       </Approve>
       <Approve title="คำสั่งผู้อำนวยการ">
         <Opt>อนุมัติ</Opt>
         <Opt>ลงนามแล้ว</Opt>
         <Reason label="ไม่อนุมัติ เนื่องจาก" />
-        <Sign label="" p={d.director} />
+        <Sign aligned label="" p={d.director} date={d.docDate} />
       </Approve>
     </MemoOf>
   );
