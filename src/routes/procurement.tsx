@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowLeft, FileUp, Printer, RefreshCw, Plus, Trash2, Wand2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, FileUp, Printer, RefreshCw, Plus, Trash2, Wand2 } from "lucide-react";
 
 import { AppShell } from "@/components/inventory/app-shell";
 import {
@@ -209,6 +209,19 @@ function StaffPersonFields({
         <Input list="position-list" value={value.pos} onChange={(e) => { rememberStaffPosition(value.name, e.target.value); onChange({ ...value, pos: e.target.value }); }} />
       </Field>
     </>
+  );
+}
+/** ปุ่มเลื่อนหน้าในแถบพิมพ์ด้านล่าง: ขึ้นไปแก้ฟอร์มด้านบน / ลงไปดูตัวอย่างเอกสาร (ไม่ต้องลากเลื่อนเอง) */
+function ScrollNav({ previewRef }: { previewRef: { current: HTMLElement | null } }) {
+  return (
+    <div className="ml-auto flex items-center gap-2">
+      <Button type="button" variant="outline" size="sm" onClick={() => document.getElementById("editor-top")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+        <ArrowUp className="size-4" /> ขึ้นแก้ฟอร์ม
+      </Button>
+      <Button type="button" variant="outline" size="sm" onClick={() => previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+        <ArrowDown className="size-4" /> ดูเอกสาร
+      </Button>
+    </div>
   );
 }
 function PositionDatalist() {
@@ -681,7 +694,7 @@ function Editor({
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+    <div id="editor-top" className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
       <div className="doc-skip flex flex-wrap items-center gap-3">
         <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" /> กลับรายการ</Button>
         <Badge variant="outline">{entry.ref}</Badge>
@@ -774,6 +787,7 @@ function Editor({
           {documentTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
         </select>
         <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
+        <ScrollNav previewRef={boxRef} />
       </div>
 
 
@@ -822,7 +836,7 @@ function MemoEditor({
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+    <div id="editor-top" className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
       <div className="doc-skip flex flex-wrap items-center gap-3">
         <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" /> กลับรายการ</Button>
         <Badge variant="outline">{entry.ref}</Badge>
@@ -859,6 +873,7 @@ function MemoEditor({
       <div className="doc-skip sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur">
         <Button size="lg" onClick={printNow}><Printer className="size-5" /> พิมพ์ออกเครื่องพิมพ์ (1 หน้า)</Button>
         <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
+        <ScrollNav previewRef={boxRef} />
       </div>
 
       <div ref={boxRef} className="doc-zoom overflow-x-hidden rounded-xl bg-muted/50 p-3">
@@ -948,7 +963,7 @@ function UtilityEditor({
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+    <div id="editor-top" className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
       <div className="doc-skip flex flex-wrap items-center gap-3">
         <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" /> กลับรายการ</Button>
         <Badge variant="outline">{entry.ref}</Badge>
@@ -1118,6 +1133,7 @@ function UtilityEditor({
           {utilityTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
         </select>
         <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
+        <ScrollNav previewRef={boxRef} />
       </div>
 
 
