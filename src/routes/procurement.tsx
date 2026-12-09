@@ -135,9 +135,9 @@ const CUSTOM_PAYER = "__custom__";
 /** วงเงินเกินนี้ไม่ทำในระบบนี้ ต้องส่งต่อให้ผู้รับผิดชอบดำเนินการใน e-GP */
 const EGP_LIMIT = 5000;
 const isOverEgp = (amount: number) => amount > EGP_LIMIT;
-function EgpBadge({ amount }: { amount: number }) {
+function EgpBadge({ amount, className = "ml-2" }: { amount: number; className?: string }) {
   if (!isOverEgp(amount)) return null;
-  return <Badge variant="destructive" className="ml-2 whitespace-nowrap">เกิน {formatMoney(EGP_LIMIT)} · ทำใน e-GP</Badge>;
+  return <Badge variant="destructive" className={`whitespace-nowrap ${className}`}>เกิน {formatMoney(EGP_LIMIT)} · ทำใน e-GP</Badge>;
 }
 /** บัญชีธนาคารของโรงเรียน (ตามรายการบัญชีในทะเบียนคู่จ่าย) — ตัวแรกเป็นค่าเริ่มต้นของชุดค่าสาธารณูปโภค */
 const SCHOOL_ACCOUNTS = [
@@ -571,7 +571,15 @@ function ProcurementPage() {
                   <tr className={`border-t ${isOverEgp(e.amount) ? "bg-red-50 text-red-700 hover:bg-red-100" : "hover:bg-muted/30"}`}>
                     <td className="p-3"><Badge variant="outline">{e.ref}</Badge></td>
                     <td className="whitespace-nowrap p-3">{formatThaiDate(e.date)}</td>
-                    <td className="p-3">{e.description}<EgpBadge amount={e.amount} />{jobs[e.ref]?.done ? <Badge className="ml-2">ทำเอกสารแล้ว</Badge> : null}</td>
+                    <td className="p-3">
+                      <div>{e.description}</div>
+                      {isOverEgp(e.amount) || jobs[e.ref]?.done ? (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <EgpBadge amount={e.amount} className="" />
+                          {jobs[e.ref]?.done ? <Badge>ทำเอกสารแล้ว</Badge> : null}
+                        </div>
+                      ) : null}
+                    </td>
                     <td className={`p-3 text-right tabular-nums ${isOverEgp(e.amount) ? "font-bold text-red-600" : ""}`}>{formatMoney(e.amount)}</td>
                     <td className="p-3">
                       <select className="h-8 rounded-md border bg-background px-1 text-xs" value={k} onChange={(ev) => chooseKind(e, ev.target.value as JobKind)}>
