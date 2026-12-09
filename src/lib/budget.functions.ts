@@ -5,26 +5,38 @@ import { findUtilityProject, type BudgetRequest, type MonthActual } from "@/lib/
 
 const BUDGET_URL = "https://budgetdm.lovable.app/api/public/finance-export";
 
-/**
- * ดึงคำขอใช้งบพร้อมรายการย่อยจากระบบงบประมาณ (ฝั่งเซิร์ฟเวอร์เท่านั้น)
- * ต้องตั้ง Secret ชื่อ BUDGET_EXPORT_API_KEY = ค่า FINANCE_READ_API_KEY ของระบบงบประมาณ
- */
-export const getBudgetRequests = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: { fiscalYear: number }) => input)
-  .handler(async ({ data }): Promise<BudgetRequest[]> => {
-    const apiKey = process.env["BUDGET_EXPORT_API_KEY"]?.trim();
-    if (!apiKey) throw new Error("ยังไม่ได้ตั้งค่า Secret ชื่อ BUDGET_EXPORT_API_KEY");
+const TYPE_KEYS = ["type", "request_type", "requestType", "procurement_type", "procurementType", "category", "kind", "expense_type", "purchase_type"];
+const TYPE_WORDS = /จัดซื้อ|จัดจ้าง|ไปราชการ/;
 
-    const url = new URL(BUDGET_URL);
-    url.searchParams.set("fiscal_year", String(data.fiscalYear));
-    const res = await fetch(url, { headers: { "x-api-key": apiKey } });
-    if (!res.ok) throw new Error(`ระบบงบประมาณตอบกลับ ${res.status}`);
+/** ประเภทของคำขอ (จัดซื้อ/จัดจ้าง/ไปราชการ) — ลองชื่อฟิลด์ที่น่าจะเป็นก่อน แล้วหาค่าข้อความที่เป็นชื่อประเภทจริง */
+function typeOf(r: Record<string, unknown>): string {
+  for (const k of TYPE_KEYS) {
+    const v = r[k];
+    if (typeof v === "string" && v.trim() && TYPE_WORDS.test(v)) return v.trim();
+  }
+  for (const v of Object.values(r)) {
+    if (typeof v === "string" && v.length <= 20 && TYPE_WORDS.test(v)) return v.trim();
+  }
+  return "";
+}
 
-    const body = (await res.json()) as { data?: { budget_requests?: unknown } };
-    const list = body.data?.budget_requests;
-    if (!Array.isArray(list)) throw new Error("ข้อมูลจากระบบงบประมาณไม่มี budget_requests");
-    return (list as Record<string, unknown>[]).map((r) => ({
+async function fetchBudgetRequests(fiscalYear: number): Promise<{ requests: BudgetRequest[]; keys: string[] }> {
+  const apiKey = process.env["BUDGET_EXPORT_API_KEY"]?.trim();
+  if (!apiKey) throw new Error("ยังไม่ได้ตั้งค่า Secret ชื่อ BUDGET_EXPORT_API_KEY");
+
+  const url = new URL(BUDGET_URL);
+  url.searchParams.set("fiscal_year", String(fiscalYear));
+  const res = await fetch(url, { headers: { "x-api-key": apiKey } });
+  if (!res.ok) throw new Error(`ระบบงบประมาณตอบกลับ ${res.status}`);
+
+  const body = (await res.json()) as { data?: { budget_requests?: unknown } };
+  const list = body.data?.budget_requests;
+  if (!Array.isArray(list)) throw new Error("ข้อมูลจากระบบงบประมาณไม่มี budget_requests");
+  const rows = list as Record<string, unknown>[];
+  return {
+    keys: Array.from(new Set(rows.flatMap((r) => Object.keys(r)))),
+    requests: rows.map((r) => ({
+      type: typeOf(r),
       id: String(r["id"] ?? ""),
       date: String(r["date"] ?? ""),
       description: String(r["description"] ?? ""),
@@ -33,8 +45,26 @@ export const getBudgetRequests = createServerFn({ method: "POST" })
         name: String(i["name"] ?? ""),
         amount: Number(i["amount"]) || 0,
       })),
-    }));
-  });
+    })),
+  };
+}
+
+/**
+ * ดึงคำขอใช้งบพร้อมรายการย่อยจากระบบงบประมาณ (ฝั่งเซิร์ฟเวอร์เท่านั้น)
+ * ต้องตั้ง Secret ชื่อ BUDGET_EXPORT_API_KEY = ค่า FINANCE_READ_API_KEY ของระบบงบประมาณ
+ */
+export const getBudgetRequests = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { fiscalYear: number }) => input)
+  .handler(async ({ data }): Promise<BudgetRequest[]> => (await fetchBudgetRequests(data.fiscalYear)).requests);
+
+export type BudgetKindsInfo = { requests: BudgetRequest[]; keys: string[] };
+
+/** คำขอพร้อมประเภทจากระบบงบประมาณ + รายชื่อฟิลด์ที่ระบบส่งมา (ไว้ตรวจเมื่อไม่พบประเภท) */
+export const getBudgetKinds = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { fiscalYear: number }) => input)
+  .handler(async ({ data }): Promise<BudgetKindsInfo> => fetchBudgetRequests(data.fiscalYear));
 
 export type UtilityBudget = { amount: number | null; source: string; keys: string[]; monthly: MonthActual[] };
 
