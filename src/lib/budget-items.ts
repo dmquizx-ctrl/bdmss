@@ -1,6 +1,41 @@
 /** รายการย่อยค่าสาธารณูปโภคจากระบบงบประมาณ (budgetdm) — ใช้เติมตารางในชุดเอกสารสาธารณูปโภคเท่านั้น */
 export type BudgetItem = { name: string; amount: number };
-export type BudgetRequest = { id: string; date: string; description: string; amount: number; items: BudgetItem[] };
+export type BudgetRequest = {
+  id: string; date: string; description: string; amount: number; items: BudgetItem[];
+  /** ประเภทของคำขอในระบบงบประมาณ เช่น "จัดซื้อ" "จัดจ้าง" "ไปราชการ" (ไม่มี = ระบบไม่ส่งมา) */
+  type?: string;
+};
+
+/** ประเภทในระบบงบประมาณ -> ประเภทในหน้าทำเอกสาร (ประเภทอื่น เช่น ไปราชการ ไม่ใช่งานจัดซื้อจัดจ้าง) */
+export function kindFromBudgetType(type: string | undefined): "buy" | "hire" | "other" | null {
+  const t = (type ?? "").trim();
+  if (!t) return null;
+  if (t.includes("จัดซื้อ") || t.includes("จัดชื้อ")) return "buy";
+  if (t.includes("จัดจ้าง")) return "hire";
+  return "other";
+}
+
+const normText = (s: string) => s.replace(/^จ่ายเงิน/, "").replace(/\s+/g, "");
+
+/**
+ * หาประเภทจัดซื้อ/จัดจ้างของรายการในทะเบียนคู่จ่าย จากคำขอในระบบงบประมาณ
+ * จับคู่ด้วยยอดเงินระดับสตางค์ ถ้ายอดซ้ำหลายคำขอให้ดูชื่อรายการที่ตรงกัน
+ * ไม่แน่ใจ (ประเภทขัดกัน / ไม่พบ / ไม่ใช่จัดซื้อจัดจ้าง) คืน null ให้ใช้วิธีเดาเดิม
+ */
+export function budgetKindFor(entry: { description: string; amount: number }, requests: BudgetRequest[]): "buy" | "hire" | null {
+  const sameAmount = requests.filter((r) => satang(r.amount) === satang(entry.amount) && kindFromBudgetType(r.type));
+  if (!sameAmount.length) return null;
+  const d = normText(entry.description);
+  const named = sameAmount.filter((r) => {
+    const n = normText(r.description);
+    return n && (d.includes(n) || n.includes(d));
+  });
+  const pool = named.length ? named : sameAmount;
+  const kinds = new Set(pool.map((r) => kindFromBudgetType(r.type)));
+  if (kinds.size !== 1) return null;
+  const k = [...kinds][0];
+  return k === "buy" || k === "hire" ? k : null;
+}
 export type UtilAmounts = { water: number; electric: number; internet: number; misc: number };
 
 const satang = (n: number) => Math.round(n * 100);
