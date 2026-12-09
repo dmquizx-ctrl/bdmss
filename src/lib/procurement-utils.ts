@@ -1,4 +1,4 @@
-export type JobKind = "buy" | "hire" | "utility" | "memo" | "unknown";
+export type JobKind = "buy" | "hire" | "travel" | "utility" | "memo" | "unknown";
 
 const digits = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
 const places = ["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน"];
@@ -78,6 +78,9 @@ const buyWords = ["ซื้อ", "วัสดุ", "อุปกรณ์", "�
 /** รายการที่ทำเป็น "บันทึกข้อความ" ล้วน ๆ เช่น ส่งคืนดอกเบี้ย/เงินคืนคลัง/เงินคืน อบต. */
 const memoWords = ["ดอกเบี้ย", "คืนคลัง", "คืน อบต", "คืนอบต", "คืนเงิน อบต", "คืนองค์การบริหาร"];
 
+/** ไปราชการ/เดินทาง — เจ้าหน้าที่แก้เองได้ */
+const travelWords = ["ไปราชการ", "เดินทางไปราชการ", "ค่าพาหนะ", "ค่าเบี้ยเลี้ยง", "เบี้ยเลี้ยง", "ที่พัก"];
+
 const utilityWords = ["สาธารณูปโภค", "ค่าน้ำ", "ค่าไฟ", "ประปา", "ไฟฟ้า", "อินเทอร์เน็ต", "อินเตอร์เน็ต", "โทรศัพท์"];
 
 const thaiShortMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
@@ -92,6 +95,7 @@ export function thaiShortMonth(iso: string): string {
 export function guessJobKind(description: string): JobKind {
   if (memoWords.some((w) => description.includes(w))) return "memo";
   if (utilityWords.some((w) => description.includes(w))) return "utility";
+  if (travelWords.some((w) => description.includes(w))) return "travel";
   if (hireWords.some((w) => description.includes(w))) return "hire";
   if (buyWords.some((w) => description.includes(w))) return "buy";
   return "unknown";
