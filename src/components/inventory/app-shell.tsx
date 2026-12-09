@@ -18,6 +18,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
+import { PageScroller } from "@/components/inventory/page-scroller";
 import { useAuthGuard } from "@/lib/use-auth-guard";
 import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
 import {
@@ -186,6 +187,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="min-h-0 min-w-0 flex-1 px-4 pb-24 pt-6 md:px-8 md:pb-8 md:pt-8">
           {children}
         </div>
+        <PageScroller />
         <nav
           aria-label="เมนูหลักบนมือถือ"
           className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-card/95 px-1 pb-[env(safe-area-inset-bottom)] pt-1.5 shadow-[0_-8px_24px_-20px_var(--foreground)] backdrop-blur-md md:hidden"
