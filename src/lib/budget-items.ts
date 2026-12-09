@@ -18,6 +18,8 @@ export type TravelRequest = {
   travelers: Traveler[];
   /** ข้อมูลการเดินทางของทั้งคณะ (วัน-เวลาออก/กลับ สถานที่ ฯลฯ) ตามที่บันทึกไว้ในระบบงบประมาณ */
   trip: Record<string, unknown>;
+  /** ข้อมูลดิบครบชุดของคำขอ ใช้สร้างบันทึกข้อความ/ใบเบิกไปราชการเพื่อพิมพ์ */
+  draft: Record<string, unknown>;
 };
 
 /** ประเภทในระบบงบประมาณ -> ประเภทในหน้าทำเอกสาร (ประเภทอื่น เช่น ไปราชการ ไม่ใช่งานจัดซื้อจัดจ้าง) */
@@ -142,6 +144,40 @@ export function travelRequestFor(entry: { description: string; amount: number },
     return names.some((n) => d.includes(n) || n.includes(d));
   });
   return named.length === 1 ? named[0]! : null;
+}
+
+/** เลขคำขอ "ดม017/2570" -> "17/2570" (ตัดศูนย์นำหน้า/ช่องว่าง) · ไม่ใช่รูปแบบเลขคำขอคืน "" */
+export function requestNoKey(s: string | undefined): string {
+  const m = /ดม\s*0*(\d+)\s*\/\s*(\d{4})/.exec(s ?? "");
+  return m ? `${Number(m[1])}/${m[2]}` : "";
+}
+
+export type TravelMatch = { request: BudgetRequest | null; via: "linked" | "key" | "auto" | null };
+
+/**
+ * จับคู่รายการทะเบียนคู่จ่ายกับคำขอไปราชการ เรียงจากแน่นอนที่สุด:
+ * 1) linked  = เจ้าหน้าที่เคยยืนยันไว้แล้ว  2) key = มีเลขคำขอ (เช่น ดม017/2570) เขียนอยู่ในรายการ
+ * 3) auto = ยอดเงิน/ชื่อตรงกับคำขอเดียวที่ยังไม่ถูกผูกกับรายการอื่น (ควรให้คนยืนยัน)
+ * exclude = รหัสคำขอที่ผูกกับรายการอื่นไปแล้ว (กันใช้คำขอเดียวซ้ำสองรายการ)
+ */
+export function matchTravelRequest(
+  entry: { description: string; amount: number },
+  requests: BudgetRequest[],
+  opts: { linkedId?: string; extraText?: string; exclude?: Set<string> } = {},
+): TravelMatch {
+  const travel = requests.filter((r) => r.travel);
+  if (opts.linkedId) {
+    const l = travel.find((r) => r.id === opts.linkedId);
+    if (l) return { request: l, via: "linked" };
+  }
+  const key = requestNoKey(`${entry.description} ${opts.extraText ?? ""}`);
+  if (key) {
+    const hit = travel.filter((r) => requestNoKey(r.requestNo) === key);
+    if (hit.length === 1) return { request: hit[0]!, via: "key" };
+  }
+  const pool = travel.filter((r) => !opts.exclude?.has(r.id));
+  const auto = travelRequestFor(entry, pool);
+  return auto ? { request: auto, via: "auto" } : { request: null, via: null };
 }
 
 export type MonthActual = { month: number; amount: number };
