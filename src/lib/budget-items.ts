@@ -8,6 +8,8 @@ export type BudgetRequest = {
   requestNo?: string;
   /** ข้อมูลคำขอไปราชการ (มีเฉพาะประเภทไปราชการ) */
   travel?: TravelRequest;
+  /** ยอด/วันที่เบิกจริงที่บันทึกไว้ในระบบงบประมาณ (ไม่มี = ยังไม่ได้บันทึกยอดเบิก) */
+  disbursement?: { amount: number; date: string };
 };
 
 export type Traveler = {
@@ -152,7 +154,7 @@ export function requestNoKey(s: string | undefined): string {
   return m ? `${Number(m[1])}/${m[2]}` : "";
 }
 
-export type TravelMatch = { request: BudgetRequest | null; via: "linked" | "key" | "auto" | null };
+export type TravelMatch = { request: BudgetRequest | null; via: "linked" | "key" | "disbursed" | "auto" | null };
 
 /**
  * จับคู่รายการทะเบียนคู่จ่ายกับคำขอไปราชการ เรียงจากแน่นอนที่สุด:
@@ -161,7 +163,7 @@ export type TravelMatch = { request: BudgetRequest | null; via: "linked" | "key"
  * exclude = รหัสคำขอที่ผูกกับรายการอื่นไปแล้ว (กันใช้คำขอเดียวซ้ำสองรายการ)
  */
 export function matchTravelRequest(
-  entry: { description: string; amount: number },
+  entry: { description: string; amount: number; date?: string },
   requests: BudgetRequest[],
   opts: { linkedId?: string; extraText?: string; exclude?: Set<string> } = {},
 ): TravelMatch {
@@ -176,6 +178,12 @@ export function matchTravelRequest(
     if (hit.length === 1) return { request: hit[0]!, via: "key" };
   }
   const pool = travel.filter((r) => !opts.exclude?.has(r.id));
+  // คำขอที่บันทึกยอดเบิกจริงไว้แล้ว: ยอดเบิก + วันที่เบิกตรงกับรายการทะเบียน = คู่เดียวที่เป็นไปได้
+  const paid = pool.filter((r) => r.disbursement && satang(r.disbursement.amount) === satang(entry.amount));
+  const day = (entry as { date?: string }).date?.slice(0, 10) ?? "";
+  const sameDay = day ? paid.filter((r) => r.disbursement?.date === day) : [];
+  if (sameDay.length === 1) return { request: sameDay[0]!, via: "disbursed" };
+  if (paid.length === 1) return { request: paid[0]!, via: "auto" };
   const auto = travelRequestFor(entry, pool);
   return auto ? { request: auto, via: "auto" } : { request: null, via: null };
 }

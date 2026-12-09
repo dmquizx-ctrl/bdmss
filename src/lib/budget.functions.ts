@@ -41,6 +41,13 @@ function travelOf(r: Record<string, unknown>): TravelRequest | undefined {
   };
 }
 
+function disbursementOf(r: Record<string, unknown>): { amount: number; date: string } | undefined {
+  const d = r["disbursement"];
+  if (!d || typeof d !== "object") return undefined;
+  const o = d as Record<string, unknown>;
+  return { amount: nm(o["amount"]), date: str(o["date"]).slice(0, 10) };
+}
+
 async function fetchBudgetRequests(fiscalYear: number): Promise<{ requests: BudgetRequest[]; keys: string[] }> {
   const apiKey = process.env["BUDGET_EXPORT_API_KEY"]?.trim();
   if (!apiKey) throw new Error("ยังไม่ได้ตั้งค่า Secret ชื่อ BUDGET_EXPORT_API_KEY");
@@ -77,6 +84,7 @@ async function fetchBudgetRequests(fiscalYear: number): Promise<{ requests: Budg
       type: typeOf(r),
       requestNo: str(r["request_no"]),
       travel: travelOf(r),
+      disbursement: disbursementOf(r),
       id: String(r["id"] ?? ""),
       date: String(r["date"] ?? ""),
       description: String(r["description"] ?? ""),
