@@ -127,9 +127,16 @@ export function splitByMonth(items: BudgetItem[], fallbackMonth: string): (UtilA
 
 /** หาคำขอไปราชการที่ตรงกับรายการในทะเบียนคู่จ่าย (ยอดตรง + ชื่อรายการตรง · ไม่ชัดเจนคืน null) */
 export function travelRequestFor(entry: { description: string; amount: number }, requests: BudgetRequest[]): BudgetRequest | null {
-  const same = requests.filter((r) => r.travel && satang(r.amount) === satang(entry.amount));
-  if (same.length <= 1) return same[0] ?? null;
   const d = normText(entry.description);
+  const nameHit = (r: BudgetRequest) =>
+    [r.description, r.travel?.activity ?? "", r.travel?.project ?? ""].map(normText).filter(Boolean).some((n) => d.includes(n) || n.includes(d));
+  const same = requests.filter((r) => r.travel && satang(r.amount) === satang(entry.amount));
+  if (!same.length) {
+    // ยอดที่จ่ายจริงอาจน้อยกว่ายอดที่ขอ (เบิกบางส่วน) — ไม่พบยอดตรงให้ลองจับคู่ด้วยชื่อโครงการ/กิจกรรมอย่างเดียว ถ้าได้คำขอเดียวเท่านั้น
+    const byName = requests.filter((r) => r.travel && nameHit(r));
+    return byName.length === 1 ? byName[0]! : null;
+  }
+  if (same.length === 1) return same[0]!;
   const named = same.filter((r) => {
     const names = [r.description, r.travel?.activity ?? "", r.travel?.project ?? ""].map(normText).filter(Boolean);
     return names.some((n) => d.includes(n) || n.includes(d));
