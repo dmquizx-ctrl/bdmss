@@ -99,6 +99,7 @@ export function TravelPanel({
               {match.via === "linked" && (
                 <p className="text-xs text-emerald-700">ผูกกับคำขอ {request.requestNo || request.id} แล้ว <button className="underline" onClick={onUnlink}>ยกเลิกการผูก</button></p>
               )}
+              {match.via === "disbursed" && <p className="text-xs text-emerald-700">จับคู่จากยอดและวันที่เบิกจริงที่บันทึกไว้ในระบบงบประมาณ ({request.requestNo})</p>}
               {match.via === "key" && <p className="text-xs text-emerald-700">จับคู่จากเลขคำขอ {request.requestNo} ที่ระบุในรายการ</p>}
               <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
                 <p><span className="text-muted-foreground">เลขคำขอ:</span> {request.requestNo || "-"}</p>
