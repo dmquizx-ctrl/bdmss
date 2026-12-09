@@ -298,3 +298,4 @@ export function thaiBahtText(value: number): string {
   if (st === 0) return bahtText + "ถ้วน";
   return bahtText + readInt(st) + "สตางค์";
 }
+
