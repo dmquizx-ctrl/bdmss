@@ -24,10 +24,27 @@ async function fetchBudgetRequests(fiscalYear: number): Promise<{ requests: Budg
   const apiKey = process.env["BUDGET_EXPORT_API_KEY"]?.trim();
   if (!apiKey) throw new Error("ยังไม่ได้ตั้งค่า Secret ชื่อ BUDGET_EXPORT_API_KEY");
 
-  const url = new URL(BUDGET_URL);
-  url.searchParams.set("fiscal_year", String(fiscalYear));
-  const res = await fetch(url, { headers: { "x-api-key": apiKey } });
-  if (!res.ok) throw new Error(`ระบบงบประมาณตอบกลับ ${res.status}`);
+  // ลองปี พ.ศ. ก่อน ถ้าระบบงบประมาณตอบ error (เช่น 500) ลองซ้ำ แล้วลองปี ค.ศ. อีกรอบ
+  const attempts = [fiscalYear, fiscalYear, fiscalYear - 543];
+  let res: Response | null = null;
+  let lastError = "";
+  for (const [n, fy] of attempts.entries()) {
+    try {
+      const url = new URL(BUDGET_URL);
+      url.searchParams.set("fiscal_year", String(fy));
+      const r = await fetch(url, { headers: { "x-api-key": apiKey } });
+      if (r.ok) { res = r; break; }
+      const detail = (await r.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 120);
+      lastError = `ระบบงบประมาณตอบกลับ ${r.status}${detail ? `: ${detail}` : ""}`;
+      console.error("[budget] fiscal_year", fy, lastError);
+      if (r.status === 401 || r.status === 403) break; // key ผิด ลองซ้ำไม่ช่วย
+    } catch (e) {
+      lastError = e instanceof Error ? e.message : String(e);
+      console.error("[budget] fiscal_year", fy, lastError);
+    }
+    if (n === 0) await new Promise((ok) => setTimeout(ok, 800));
+  }
+  if (!res) throw new Error(lastError || "เชื่อมต่อระบบงบประมาณไม่ได้");
 
   const body = (await res.json()) as { data?: { budget_requests?: unknown } };
   const list = body.data?.budget_requests;
