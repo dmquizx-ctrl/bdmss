@@ -20,8 +20,8 @@ import {
   type Person,
 } from "@/components/procurement/documents";
 import { BudgetFill } from "@/components/procurement/budget-fill";
-import { getUtilityBudget, type UtilityBudget } from "@/lib/budget.functions";
-import { fiscalMonthName, fiscalMonthOf, sumActual } from "@/lib/budget-items";
+import { getBudgetKinds, getUtilityBudget, type UtilityBudget } from "@/lib/budget.functions";
+import { budgetKindFor, fiscalMonthName, fiscalMonthOf, sumActual } from "@/lib/budget-items";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -210,7 +210,31 @@ function ProcurementPage() {
   }
 
   const descKey = (e: LedgerEntry) => e.description.replace(/\s+/g, "");
-  const kindOf = (e: LedgerEntry): JobKind => kinds[e.ref] ?? kindsByDesc[descKey(e)] ?? guessJobKind(`${e.typeText} ${e.description}`);
+  // ประเภทจัดซื้อ/จัดจ้างที่ดึงจากระบบงบประมาณ (จับคู่ด้วยยอดเงิน + ชื่อรายการ)
+  const [budgetKinds, setBudgetKinds] = useState<Record<string, "buy" | "hire">>({});
+  const [budgetKindInfo, setBudgetKindInfo] = useState<{ state: "idle" | "loading" | "ok" | "error"; total: number; typed: number; keys: string[]; error: string }>({ state: "idle", total: 0, typed: 0, keys: [], error: "" });
+  useEffect(() => {
+    if (ledger.status !== "ok" || !ledger.entries.length) return;
+    let alive = true;
+    setBudgetKindInfo((s) => ({ ...s, state: "loading", error: "" }));
+    const years = Array.from(new Set(ledger.entries.filter((e) => e.date).map((e) => getThaiFiscalYear(new Date(e.date)))));
+    Promise.all(years.map((fiscalYear) => getBudgetKinds({ data: { fiscalYear } }).then((v) => ({ v, err: "" })).catch((e) => ({ v: null, err: e instanceof Error ? e.message : String(e) }))))
+      .then((results) => {
+        if (!alive) return;
+        const ok = results.flatMap((r) => (r.v ? [r.v] : []));
+        if (!ok.length) { setBudgetKindInfo({ state: "error", total: 0, typed: 0, keys: [], error: results.find((r) => r.err)?.err ?? "" }); return; }
+        const requests = ok.flatMap((v) => v.requests);
+        const found: Record<string, "buy" | "hire"> = {};
+        for (const e of ledger.entries) {
+          const k = budgetKindFor(e, requests);
+          if (k) found[e.ref] = k;
+        }
+        setBudgetKinds(found);
+        setBudgetKindInfo({ state: "ok", total: requests.length, typed: requests.filter((q) => q.type).length, keys: Array.from(new Set(ok.flatMap((v) => v.keys))), error: "" });
+      });
+    return () => { alive = false; };
+  }, [ledger.status, ledger.entries]);
+  const kindOf = (e: LedgerEntry): JobKind => kinds[e.ref] ?? budgetKinds[e.ref] ?? kindsByDesc[descKey(e)] ?? guessJobKind(`${e.typeText} ${e.description}`);
   const chooseKind = (e: LedgerEntry, kind: JobKind) => {
     setKinds((all) => ({ ...all, [e.ref]: kind }));
     // เลือกประเภทจริง (ไม่ใช่ "ยังไม่จัดประเภท") -> จำไว้ใช้กับรายการชื่อเดียวกันทั้งหมด
@@ -409,6 +433,14 @@ function ProcurementPage() {
             แหล่งข้อมูล: {ledger.source} · เฉพาะรายจ่าย {ledger.entries.length} รายการ · แสดง {rows.length} รายการ
           </p>
         )}
+        {ledger.status === "ok" && budgetKindInfo.state !== "idle" && (
+          <p className={`text-xs ${budgetKindInfo.state === "error" || (budgetKindInfo.state === "ok" && budgetKindInfo.typed === 0) ? "text-destructive" : "text-muted-foreground"}`}>
+            {budgetKindInfo.state === "loading" && "กำลังดึงประเภทจัดซื้อ/จัดจ้างจากระบบงบประมาณ..."}
+            {budgetKindInfo.state === "error" && `ดึงประเภทจากระบบงบประมาณไม่ได้${budgetKindInfo.error ? ` (${budgetKindInfo.error})` : ""} — ใช้การเดาจากชื่อรายการแทน`}
+            {budgetKindInfo.state === "ok" && budgetKindInfo.typed > 0 && `ประเภทจากระบบงบประมาณ: พบคำขอ ${budgetKindInfo.total} รายการ มีประเภท ${budgetKindInfo.typed} รายการ · จับคู่กับทะเบียนได้ ${Object.keys(budgetKinds).length} รายการ`}
+            {budgetKindInfo.state === "ok" && budgetKindInfo.typed === 0 && `ระบบงบประมาณส่งคำขอมา ${budgetKindInfo.total} รายการ แต่ไม่พบฟิลด์ประเภท (จัดซื้อ/จัดจ้าง) — ฟิลด์ที่ส่งมา: ${budgetKindInfo.keys.join(", ") || "-"}`}
+          </p>
+        )}
 
         {ledger.status === "ok" && ledger.entries.length === 0 && (
           <Card className="border-amber-400/60">
@@ -462,6 +494,7 @@ function ProcurementPage() {
                         <option value="utility">{kindLabel.utility}</option>
                         <option value="memo">{kindLabel.memo}</option>
                       </select>
+                      {!kinds[e.ref] && budgetKinds[e.ref] === k ? <p className="mt-0.5 text-[10px] text-emerald-600">จากระบบงบประมาณ</p> : null}
                     </td>
                     <td className="p-3 text-right">
                       <Button size="sm" onClick={() => setSelected(e.ref)}>ทำเอกสาร</Button>
