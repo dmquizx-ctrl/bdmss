@@ -139,7 +139,7 @@ const SCHOOL_ACCOUNTS = [
   { name: "บัญชีเงินรายได้สถานศึกษา", no: "983-7-64355-2" },
 ].map((a) => ({ ...a, text: `${a.name} เลขที่บัญชี ${a.no}` }));
 
-const kindLabel: Record<JobKind, string> = { buy: "จัดซื้อ", hire: "จัดจ้าง", utility: "ค่าสาธารณูปโภค", memo: "บันทึกข้อความ", unknown: "ยังไม่จัดประเภท" };
+const kindLabel: Record<JobKind, string> = { buy: "จัดซื้อ", hire: "จัดจ้าง", travel: "ไปราชการ", utility: "ค่าสาธารณูปโภค", memo: "บันทึกข้อความ", unknown: "ยังไม่จัดประเภท" };
 
 /** วัดความกว้างกล่องพรีวิว เพื่อซูมเอกสารให้พอดีจอ (ไม่ต้องเลื่อนซ้าย-ขวา) */
 function useBoxWidth<T extends HTMLElement>() {
@@ -211,7 +211,7 @@ function ProcurementPage() {
 
   const descKey = (e: LedgerEntry) => e.description.replace(/\s+/g, "");
   // ประเภทจัดซื้อ/จัดจ้างที่ดึงจากระบบงบประมาณ (จับคู่ด้วยยอดเงิน + ชื่อรายการ)
-  const [budgetKinds, setBudgetKinds] = useState<Record<string, "buy" | "hire">>({});
+  const [budgetKinds, setBudgetKinds] = useState<Record<string, "buy" | "hire" | "travel">>({});
   const [budgetKindInfo, setBudgetKindInfo] = useState<{ state: "idle" | "loading" | "ok" | "error"; total: number; typed: number; keys: string[]; error: string }>({ state: "idle", total: 0, typed: 0, keys: [], error: "" });
   useEffect(() => {
     if (ledger.status !== "ok" || !ledger.entries.length) return;
@@ -224,7 +224,7 @@ function ProcurementPage() {
         const ok = results.flatMap((r) => (r.v ? [r.v] : []));
         if (!ok.length) { setBudgetKindInfo({ state: "error", total: 0, typed: 0, keys: [], error: results.find((r) => r.err)?.err ?? "" }); return; }
         const requests = ok.flatMap((v) => v.requests);
-        const found: Record<string, "buy" | "hire"> = {};
+        const found: Record<string, "buy" | "hire" | "travel"> = {};
         for (const e of ledger.entries) {
           const k = budgetKindFor(e, requests);
           if (k) found[e.ref] = k;
@@ -396,6 +396,7 @@ function ProcurementPage() {
                 <option value="all">ทั้งหมด</option>
                 <option value="buy">จัดซื้อ</option>
                 <option value="hire">จัดจ้าง</option>
+                <option value="travel">ไปราชการ</option>
                 <option value="utility">ค่าสาธารณูปโภค</option>
                 <option value="memo">บันทึกข้อความ</option>
                 <option value="unknown">ยังไม่จัดประเภท</option>
@@ -491,6 +492,7 @@ function ProcurementPage() {
                         <option value="unknown">{kindLabel.unknown}</option>
                         <option value="buy">{kindLabel.buy}</option>
                         <option value="hire">{kindLabel.hire}</option>
+                        <option value="travel">{kindLabel.travel}</option>
                         <option value="utility">{kindLabel.utility}</option>
                         <option value="memo">{kindLabel.memo}</option>
                       </select>
@@ -576,6 +578,7 @@ function Editor({
   const diff = Math.round((total - entry.amount) * 100) / 100;
   const usable = job.items.filter((i) => i.name.trim());
   const blocked = kind === "hire" ? "แบบฟอร์มจัดจ้างยังไม่พร้อมใช้ (ส่งตัวอย่างฟอร์มจัดจ้างมาเพิ่มได้)" :
+    kind === "travel" ? "แบบฟอร์มไปราชการยังไม่พร้อมใช้ (ส่งตัวอย่างฟอร์มไปราชการมาเพิ่มได้)" :
     !job.vendor.name.trim() ? "กรอกชื่อผู้ขายก่อนพิมพ์" :
     usable.length === 0 ? "กรอกรายการสินค้าอย่างน้อย 1 รายการ" :
     diff !== 0 ? "ยอดรวมรายการสินค้าต้องเท่ากับยอดในทะเบียนคู่จ่าย" : "";
