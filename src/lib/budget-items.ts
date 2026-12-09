@@ -4,14 +4,31 @@ export type BudgetRequest = {
   id: string; date: string; description: string; amount: number; items: BudgetItem[];
   /** ประเภทของคำขอในระบบงบประมาณ เช่น "จัดซื้อ" "จัดจ้าง" "ไปราชการ" (ไม่มี = ระบบไม่ส่งมา) */
   type?: string;
+  /** เลขคำขอในระบบงบประมาณ เช่น ดม016/2570 */
+  requestNo?: string;
+  /** ข้อมูลคำขอไปราชการ (มีเฉพาะประเภทไปราชการ) */
+  travel?: TravelRequest;
+};
+
+export type Traveler = {
+  name: string; position: string; days: number; allowance: number; lodging: number; transport: number; other: number; note: string; total: number;
+};
+export type TravelRequest = {
+  department: string; project: string; activity: string; purpose: string; fundType: string; responsible: string;
+  travelers: Traveler[];
+  /** ข้อมูลการเดินทางของทั้งคณะ (วัน-เวลาออก/กลับ สถานที่ ฯลฯ) ตามที่บันทึกไว้ในระบบงบประมาณ */
+  trip: Record<string, unknown>;
 };
 
 /** ประเภทในระบบงบประมาณ -> ประเภทในหน้าทำเอกสาร (ประเภทอื่น เช่น ไปราชการ ไม่ใช่งานจัดซื้อจัดจ้าง) */
 export function kindFromBudgetType(type: string | undefined): "buy" | "hire" | "travel" | "other" | null {
   const t = (type ?? "").trim();
   if (!t) return null;
-  if (t.includes("จัดซื้อ") || t.includes("จัดชื้อ")) return "buy";
-  if (t.includes("จัดจ้าง")) return "hire";
+  const isBuy = t.includes("จัดซื้อ") || t.includes("จัดชื้อ");
+  const isHire = t.includes("จัดจ้าง");
+  if (isBuy && isHire) return "other"; // คำขอแบบผสม "จัดซื้อ/จัดจ้าง" — ไม่เดา ให้เจ้าหน้าที่เลือกเอง
+  if (isBuy) return "buy";
+  if (isHire) return "hire";
   if (t.includes("ไปราชการ")) return "travel";
   return "other";
 }
@@ -106,6 +123,18 @@ export function splitByMonth(items: BudgetItem[], fallbackMonth: string): (UtilA
     month: named ? key : single ? fallbackMonth : "",
     ...splitUtilityItems(group),
   }));
+}
+
+/** หาคำขอไปราชการที่ตรงกับรายการในทะเบียนคู่จ่าย (ยอดตรง + ชื่อรายการตรง · ไม่ชัดเจนคืน null) */
+export function travelRequestFor(entry: { description: string; amount: number }, requests: BudgetRequest[]): BudgetRequest | null {
+  const same = requests.filter((r) => r.travel && satang(r.amount) === satang(entry.amount));
+  if (same.length <= 1) return same[0] ?? null;
+  const d = normText(entry.description);
+  const named = same.filter((r) => {
+    const names = [r.description, r.travel?.activity ?? "", r.travel?.project ?? ""].map(normText).filter(Boolean);
+    return names.some((n) => d.includes(n) || n.includes(d));
+  });
+  return named.length === 1 ? named[0]! : null;
 }
 
 export type MonthActual = { month: number; amount: number };
