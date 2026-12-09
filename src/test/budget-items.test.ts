@@ -74,7 +74,8 @@ describe("ประเภทจัดซื้อ/จัดจ้างจาก
   it("แปลงชื่อประเภท", () => {
     expect(kindFromBudgetType("จัดซื้อ")).toBe("buy");
     expect(kindFromBudgetType("จัดจ้าง")).toBe("hire");
-    expect(kindFromBudgetType("ไปราชการ")).toBe("other");
+    expect(kindFromBudgetType("ไปราชการ")).toBe("travel");
+    expect(kindFromBudgetType("อื่นๆ")).toBe("other");
     expect(kindFromBudgetType("")).toBeNull();
   });
   it("จับคู่ด้วยยอดเงินและชื่อรายการ", () => {
@@ -82,8 +83,8 @@ describe("ประเภทจัดซื้อ/จัดจ้างจาก
     expect(budgetKindFor({ description: "จ่ายเงินโครงการทดสอบ ก", amount: 222 }, requests)).toBe("hire");
     expect(budgetKindFor({ description: "จ่ายเงินโครงการทดสอบ ข", amount: 333 }, requests)).toBe("hire");
   });
-  it("ไปราชการหรือไม่พบยอด คืน null", () => {
-    expect(budgetKindFor({ description: "จ่ายเงินกิจกรรมทดสอบเดินทาง", amount: 444 }, requests)).toBeNull();
+  it("ไปราชการคืน travel ส่วนไม่พบยอดคืน null", () => {
+    expect(budgetKindFor({ description: "จ่ายเงินกิจกรรมทดสอบเดินทาง", amount: 444 }, requests)).toBe("travel");
     expect(budgetKindFor({ description: "อะไรก็ได้", amount: 1 }, requests)).toBeNull();
   });
   it("ยอดซ้ำ ใช้ชื่อรายการแยก", () => {
