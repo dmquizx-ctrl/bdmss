@@ -106,4 +106,9 @@ describe("คำขอไปราชการจากระบบงบปร�
     expect(travelRequestFor({ description: "จ่ายเงินอบรมครู", amount: 800 }, list)?.id).toBe("2");
     expect(travelRequestFor({ description: "จ่ายเงินอื่น", amount: 800 }, list)).toBeNull();
   });
+  it("จ่ายบางส่วน ยอดไม่ตรง ใช้ชื่อโครงการ/กิจกรรมจับคู่เมื่อได้คำขอเดียว", () => {
+    const list = [r("1", 800, "ค่าพาหนะเดินทาง"), r("2", 500, "ประชุมเขต")];
+    const e = { description: "จ่ายเงินโครงการพัฒนาบุคลากร กิจกรรมค่าเบี้ยเลี้ยงและที่พัก ค่าพาหนะเดินทาง", amount: 400 };
+    expect(travelRequestFor(e, list)?.id).toBe("1");
+  });
 });
