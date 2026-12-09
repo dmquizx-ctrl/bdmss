@@ -692,6 +692,34 @@ function UtilApproval({ u }: { u: UtilData }) {
   );
 }
 
+export type MemoData = {
+  docNo: string;
+  docDate: string;
+  subject: string;
+  to: string;
+  /** สิ่งที่ส่งมาด้วย (ว่าง = ไม่แสดงบรรทัดนี้) */
+  enclosure: string;
+  /** ย่อหน้าเนื้อความ เรียงตามลำดับ (ย่อหน้าว่างจะไม่พิมพ์) */
+  paragraphs: string[];
+  signer: Person;
+  school: DocData["school"];
+};
+
+function GeneralMemo({ m }: { m: MemoData }) {
+  return (
+    <Memo school={schoolLine(m.school)} no={m.docNo} date={m.docDate} subject={m.subject} to={m.to}>
+      {m.enclosure.trim() ? <p className="doc-enc"><b>สิ่งที่ส่งมาด้วย</b> {m.enclosure}</p> : null}
+      {m.paragraphs.filter((t) => t.trim()).map((t, i) => <p key={i} className="indent">{t}</p>)}
+      <Sign label="" p={m.signer} />
+    </Memo>
+  );
+}
+
+export const memoTitles = ["บันทึกข้อความ"] as const;
+export function renderMemoDocument(m: MemoData) {
+  return <GeneralMemo m={m} />;
+}
+
 export const utilityTitles = ["บันทึกข้อความขออนุมัติเบิก", "หลักฐานขอเบิก (ตาราง)", "ใบขออนุมัติเบิกและความเห็น"] as const;
 
 export function renderUtilityDocument(index: number, u: UtilData) {
