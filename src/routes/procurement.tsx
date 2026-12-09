@@ -309,7 +309,8 @@ function ProcurementPage() {
       <AppShell>
         <TravelPanel
           entry={entry}
-          request={travelRequestFor(entry, budgetRequests)}
+          matched={travelRequestFor(entry, budgetRequests)}
+          requests={budgetRequests}
           loading={budgetKindInfo.state === "loading"}
           onBack={() => setSelected(null)}
         />
