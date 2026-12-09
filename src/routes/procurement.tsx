@@ -8,9 +8,11 @@ import {
   documentTitles,
   renderDocument,
   renderUtilityDocument,
+  renderMemoDocument,
   printDocs,
   useDocFit,
   utilityTitles,
+  type MemoData,
   type UtilData,
   type UtilRow,
   type DocData,
@@ -24,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { getLedgerExport } from "@/lib/ledger.functions";
 import { analyzeLedgerRows, mapLedgerRows, parseCsv, type LedgerEntry } from "@/lib/ledger";
 import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
@@ -34,6 +37,7 @@ import {
   formatThaiDate,
   evidenceCountFor,
   guessJobKind,
+  interestReturnMemoDefaults,
   projectLabel,
   thaiShortMonth,
   toIsoDate,
@@ -76,6 +80,8 @@ type UtilJob = {
   /** จำนวนฉบับหลักฐานที่แก้เอง (ไม่ระบุ = เดือนละ 2 ฉบับอัตโนมัติ) */
   evidenceCount?: number | null;
 };
+
+type MemoJob = { docDate: string; docNo: string; subject: string; to: string; enclosure: string; paragraphs: string[] };
 
 const emptyVendor: Vendor = {
   name: "", address1: "", address2: "", phone: "", taxId: "",
@@ -133,7 +139,7 @@ const SCHOOL_ACCOUNTS = [
   { name: "บัญชีเงินรายได้สถานศึกษา", no: "983-7-64355-2" },
 ].map((a) => ({ ...a, text: `${a.name} เลขที่บัญชี ${a.no}` }));
 
-const kindLabel: Record<JobKind, string> = { buy: "จัดซื้อ", hire: "จัดจ้าง", utility: "ค่าสาธารณูปโภค", unknown: "ยังไม่จัดประเภท" };
+const kindLabel: Record<JobKind, string> = { buy: "จัดซื้อ", hire: "จัดจ้าง", utility: "ค่าสาธารณูปโภค", memo: "บันทึกข้อความ", unknown: "ยังไม่จัดประเภท" };
 
 /** วัดความกว้างกล่องพรีวิว เพื่อซูมเอกสารให้พอดีจอ (ไม่ต้องเลื่อนซ้าย-ขวา) */
 function useBoxWidth<T extends HTMLElement>() {
@@ -171,6 +177,7 @@ function ProcurementPage() {
   const [rawSettings, setSettings] = usePersistent<Settings>("bdmss.docsettings.v1", defaultSettings);
   const settings: Settings = { ...defaultSettings, ...rawSettings };
   const [utilJobs, setUtilJobs] = usePersistent<Record<string, UtilJob>>("bdmss.utiljobs.v1", {});
+  const [memoJobs, setMemoJobs] = usePersistent<Record<string, MemoJob>>("bdmss.memojobs.v1", {});
   const [search, setSearch] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | JobKind>("all");
   const [month, setMonth] = useState("all");
@@ -258,6 +265,25 @@ function ProcurementPage() {
     );
   }
 
+  if (entry && kindOf(entry) === "memo") {
+    const defaults = interestReturnMemoDefaults(entry.amount, settings.school.name);
+    const savedMj = memoJobs[entry.ref];
+    const mj: MemoJob = savedMj ?? { docDate: entry.date || toIsoDate(new Date()), docNo: entry.ref, ...defaults };
+    return (
+      <AppShell>
+        <style>{documentCss}</style>
+        <MemoEditor
+          entry={entry}
+          job={mj}
+          update={(patch) => setMemoJobs((all) => ({ ...all, [entry.ref]: { ...mj, ...patch } }))}
+          resetText={() => setMemoJobs((all) => ({ ...all, [entry.ref]: { ...mj, ...defaults } }))}
+          settings={settings}
+          onBack={() => setSelected(null)}
+        />
+      </AppShell>
+    );
+  }
+
   if (entry) {
     const lastJob = Object.values(jobs).at(-1);
     const baseJob: Job = jobs[entry.ref] ?? {
@@ -321,6 +347,7 @@ function ProcurementPage() {
                 <option value="buy">จัดซื้อ</option>
                 <option value="hire">จัดจ้าง</option>
                 <option value="utility">ค่าสาธารณูปโภค</option>
+                <option value="memo">บันทึกข้อความ</option>
                 <option value="unknown">ยังไม่จัดประเภท</option>
               </select>
             </Field>
@@ -407,6 +434,7 @@ function ProcurementPage() {
                         <option value="buy">{kindLabel.buy}</option>
                         <option value="hire">{kindLabel.hire}</option>
                         <option value="utility">{kindLabel.utility}</option>
+                        <option value="memo">{kindLabel.memo}</option>
                       </select>
                     </td>
                     <td className="p-3 text-right">
@@ -626,6 +654,84 @@ function Editor({
               {renderDocument(i, data)}
             </div>
           ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MemoEditor({
+  entry, job, update, resetText, settings, onBack,
+}: {
+  entry: LedgerEntry;
+  job: MemoJob;
+  update: (patch: Partial<MemoJob>) => void;
+  resetText: () => void;
+  settings: Settings;
+  onBack: () => void;
+}) {
+  const fitRef = useDocFit<HTMLDivElement>();
+  const [boxRef, boxW] = useBoxWidth<HTMLDivElement>();
+  const scale = boxW ? Math.max(0.3, Math.min(1.5, (boxW - 32) / (210 * PX_PER_MM))) : 1;
+  const blocked = !job.subject.trim() ? "กรอกเรื่องก่อนพิมพ์" : !job.to.trim() ? "กรอกชื่อผู้รับ (เรียน) ก่อนพิมพ์" : "";
+  const printNow = () => { if (fitRef.current && (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`))) printDocs(fitRef.current, null); };
+  const setPara = (i: number, v: string) => update({ paragraphs: job.paragraphs.map((t, idx) => (idx === i ? v : t)) });
+  const data: MemoData = {
+    docNo: job.docNo.trim() || entry.ref,
+    docDate: job.docDate,
+    subject: job.subject,
+    to: job.to,
+    enclosure: job.enclosure,
+    paragraphs: job.paragraphs,
+    signer: settings.director,
+    school: settings.school,
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+      <div className="doc-skip flex flex-wrap items-center gap-3">
+        <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" /> กลับรายการ</Button>
+        <Badge variant="outline">{entry.ref}</Badge>
+        <Badge>บันทึกข้อความ</Badge>
+        <span className="font-semibold">{entry.description}</span>
+        <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
+      </div>
+
+      <Card className="doc-skip">
+        <CardHeader><CardTitle className="text-base">ข้อความบันทึก</CardTitle></CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2">
+          <Field label="ที่ (เลขหนังสือ) — ใช้เลข บค จากทะเบียน"><Input value={job.docNo} placeholder={entry.ref} onChange={(e) => update({ docNo: e.target.value })} /></Field>
+          <Field label="วันที่ (ตามวันที่ในทะเบียนคู่จ่าย)"><Input type="date" value={job.docDate} onChange={(e) => update({ docDate: e.target.value })} /></Field>
+          <Field label="เรื่อง" className="sm:col-span-2"><Input value={job.subject} onChange={(e) => update({ subject: e.target.value })} /></Field>
+          <Field label="เรียน" className="sm:col-span-2"><Input value={job.to} onChange={(e) => update({ to: e.target.value })} /></Field>
+          <Field label="สิ่งที่ส่งมาด้วย (เว้นว่าง = ไม่แสดงบรรทัดนี้)" className="sm:col-span-2"><Input value={job.enclosure} onChange={(e) => update({ enclosure: e.target.value })} /></Field>
+          {job.paragraphs.map((t, i) => (
+            <div key={i} className="space-y-1 sm:col-span-2">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">ย่อหน้าที่ {i + 1}</span>
+                <Button variant="ghost" size="icon" aria-label="ลบย่อหน้า" onClick={() => update({ paragraphs: job.paragraphs.filter((_, idx) => idx !== i) })}><Trash2 className="size-4" /></Button>
+              </div>
+              <Textarea rows={3} value={t} onChange={(e) => setPara(i, e.target.value)} />
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2 sm:col-span-2">
+            <Button variant="outline" size="sm" onClick={() => update({ paragraphs: [...job.paragraphs, ""] })}><Plus className="size-4" /> เพิ่มย่อหน้า</Button>
+            <Button variant="outline" size="sm" onClick={() => { if (window.confirm("แทนที่ข้อความทั้งหมดด้วยข้อความตัวอย่างขอส่งคืนเงินดอกเบี้ยให้ อบต. ?")) resetText(); }}><Wand2 className="size-4" /> ใช้ข้อความตัวอย่าง: ส่งคืนเงินดอกเบี้ย</Button>
+          </div>
+          <p className="text-sm text-muted-foreground sm:col-span-2">ผู้ลงนาม: {settings.director.name} ({settings.director.pos}) — แก้ได้ที่การตั้งค่าเอกสาร</p>
+        </CardContent>
+      </Card>
+
+      <div className="doc-skip sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur">
+        <Button size="lg" onClick={printNow}><Printer className="size-5" /> พิมพ์ออกเครื่องพิมพ์ (1 หน้า)</Button>
+        <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
+      </div>
+
+      <div ref={boxRef} className="doc-zoom overflow-x-hidden rounded-xl bg-muted/50 p-3">
+        <div ref={fitRef} className="doc-print-area doc-sheet">
+          <div data-doc={0} style={{ zoom: scale }}>
+            {renderMemoDocument(data)}
+          </div>
         </div>
       </div>
     </div>
