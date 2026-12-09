@@ -132,6 +132,13 @@ function usePersistent<T>(key: string, initial: T) {
 /** เจ้าหน้าที่การเงิน (ผู้สำรองจ่าย) — ตัวแรกเป็นค่าเริ่มต้น */
 const FINANCE_STAFF = ["ว่าที่ร้อยตรีหญิงอันธิกา ตาเจริญเมือง", "นายฐปนนท์ สีวิจี๋"] as const;
 const CUSTOM_PAYER = "__custom__";
+/** วงเงินเกินนี้ไม่ทำในระบบนี้ ต้องส่งต่อให้ผู้รับผิดชอบดำเนินการใน e-GP */
+const EGP_LIMIT = 5000;
+const isOverEgp = (amount: number) => amount > EGP_LIMIT;
+function EgpBadge({ amount }: { amount: number }) {
+  if (!isOverEgp(amount)) return null;
+  return <Badge variant="destructive" className="ml-2 whitespace-nowrap">เกิน {formatMoney(EGP_LIMIT)} · ทำใน e-GP</Badge>;
+}
 /** บัญชีธนาคารของโรงเรียน (ตามรายการบัญชีในทะเบียนคู่จ่าย) — ตัวแรกเป็นค่าเริ่มต้นของชุดค่าสาธารณูปโภค */
 const SCHOOL_ACCOUNTS = [
   { name: "บัญชีโรงเรียนบ้านดอนมูล (เงินอุดหนุนอื่นๆ)", no: "983-4-80284-6" },
@@ -548,11 +555,11 @@ function ProcurementPage() {
                       </td>
                     </tr>
                   )}
-                  <tr className="border-t hover:bg-muted/30">
+                  <tr className={`border-t ${isOverEgp(e.amount) ? "bg-red-50 text-red-700 hover:bg-red-100" : "hover:bg-muted/30"}`}>
                     <td className="p-3"><Badge variant="outline">{e.ref}</Badge></td>
                     <td className="whitespace-nowrap p-3">{formatThaiDate(e.date)}</td>
-                    <td className="p-3">{e.description}{jobs[e.ref]?.done ? <Badge className="ml-2">ทำเอกสารแล้ว</Badge> : null}</td>
-                    <td className="p-3 text-right tabular-nums">{formatMoney(e.amount)}</td>
+                    <td className="p-3">{e.description}<EgpBadge amount={e.amount} />{jobs[e.ref]?.done ? <Badge className="ml-2">ทำเอกสารแล้ว</Badge> : null}</td>
+                    <td className={`p-3 text-right tabular-nums ${isOverEgp(e.amount) ? "font-bold text-red-600" : ""}`}>{formatMoney(e.amount)}</td>
                     <td className="p-3">
                       <select className="h-8 rounded-md border bg-background px-1 text-xs" value={k} onChange={(ev) => chooseKind(e, ev.target.value as JobKind)}>
                         <option value="unknown">{kindLabel.unknown}</option>
@@ -679,7 +686,7 @@ function Editor({
         <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" /> กลับรายการ</Button>
         <Badge variant="outline">{entry.ref}</Badge>
         <span className="font-semibold">{entry.description}</span>
-        <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
+        <span className={`ml-auto text-lg font-bold tabular-nums ${isOverEgp(entry.amount) ? "text-red-600" : ""}`}>{formatMoney(entry.amount)} บาท<EgpBadge amount={entry.amount} /></span>
       </div>
 
       <div className="doc-skip grid gap-4 lg:grid-cols-2">
@@ -821,7 +828,7 @@ function MemoEditor({
         <Badge variant="outline">{entry.ref}</Badge>
         <Badge>บันทึกข้อความ</Badge>
         <span className="font-semibold">{entry.description}</span>
-        <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
+        <span className={`ml-auto text-lg font-bold tabular-nums ${isOverEgp(entry.amount) ? "text-red-600" : ""}`}>{formatMoney(entry.amount)} บาท<EgpBadge amount={entry.amount} /></span>
       </div>
 
       <Card className="doc-skip">
@@ -947,7 +954,7 @@ function UtilityEditor({
         <Badge variant="outline">{entry.ref}</Badge>
         <Badge>ค่าสาธารณูปโภค</Badge>
         <span className="font-semibold">{entry.description}</span>
-        <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
+        <span className={`ml-auto text-lg font-bold tabular-nums ${isOverEgp(entry.amount) ? "text-red-600" : ""}`}>{formatMoney(entry.amount)} บาท<EgpBadge amount={entry.amount} /></span>
       </div>
 
       <Card className="doc-skip">
