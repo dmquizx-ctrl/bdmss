@@ -434,9 +434,9 @@ function ProcurementPage() {
           </p>
         )}
         {ledger.status === "ok" && budgetKindInfo.state !== "idle" && (
-          <p className={`text-xs ${budgetKindInfo.state === "error" || (budgetKindInfo.state === "ok" && budgetKindInfo.typed === 0) ? "text-destructive" : "text-muted-foreground"}`}>
+          <p className={`text-xs ${budgetKindInfo.state === "ok" && budgetKindInfo.typed === 0 ? "text-destructive" : budgetKindInfo.state === "error" ? "text-amber-600" : "text-muted-foreground"}`}>
             {budgetKindInfo.state === "loading" && "กำลังดึงประเภทจัดซื้อ/จัดจ้างจากระบบงบประมาณ..."}
-            {budgetKindInfo.state === "error" && `ดึงประเภทจากระบบงบประมาณไม่ได้${budgetKindInfo.error ? ` (${budgetKindInfo.error})` : ""} — ใช้การเดาจากชื่อรายการแทน`}
+            {budgetKindInfo.state === "error" && `ยังดึงประเภทจากระบบงบประมาณไม่ได้ จึงเดาจากชื่อรายการแทน (เลือกประเภทเองได้ในช่อง “ประเภท”)${budgetKindInfo.error ? ` · ${budgetKindInfo.error}` : ""}`}
             {budgetKindInfo.state === "ok" && budgetKindInfo.typed > 0 && `ประเภทจากระบบงบประมาณ: พบคำขอ ${budgetKindInfo.total} รายการ มีประเภท ${budgetKindInfo.typed} รายการ · จับคู่กับทะเบียนได้ ${Object.keys(budgetKinds).length} รายการ`}
             {budgetKindInfo.state === "ok" && budgetKindInfo.typed === 0 && `ระบบงบประมาณส่งคำขอมา ${budgetKindInfo.total} รายการ แต่ไม่พบฟิลด์ประเภท (จัดซื้อ/จัดจ้าง) — ฟิลด์ที่ส่งมา: ${budgetKindInfo.keys.join(", ") || "-"}`}
           </p>
