@@ -223,13 +223,13 @@ function Memo({
 
 /** บล็อกลายเซ็น: "ลงชื่อ ........ [label]" แล้วชื่ออยู่กึ่งกลางเส้นประพอดี · ตำแหน่ง/วันที่จัดกึ่งกลางเทียบกับบรรทัดที่ยาวที่สุด · ชิดขวาของหน้า */
 function Sign({ label, p, date, aligned }: { label: string; p: Person; date?: string; aligned?: boolean }) {
-  // aligned: ใช้ความกว้างคอลัมน์คงที่ (เส้นประ/ป้ายตำแหน่ง) เพื่อให้เจ้าหน้าที่ · หัวหน้า · ผู้อำนวยการ ตรงกันทุกบล็อก
+  // aligned: คอลัมน์คงที่ (เส้นประ 50 มม. + ป้ายตำแหน่ง 28 มม.) ชิดขวา ให้เจ้าหน้าที่ · หัวหน้า · ผู้อำนวยการ ตรงกัน โดยชื่อยังเยื้องไปทางขวาตามแบบหนังสือราชการ (ป้ายยาวล้ำเข้าขอบขวาได้เล็กน้อย)
   const labelCol = aligned || !!label;
   const cols: CSSProperties = aligned
-    ? { gridTemplateColumns: "auto 58mm 38mm" }
+    ? { gridTemplateColumns: "auto minmax(50mm,max-content) 28mm" }
     : { gridTemplateColumns: `auto minmax(var(--sig-fill,40mm),max-content)${label ? " auto" : ""}` };
   return (
-    <div className="doc-sign">
+    <div className="doc-sign" style={aligned ? { marginRight: "-4mm" } : undefined}>
       <div className="doc-sig-grid" style={cols}>
         <span>ลงชื่อ</span>
         <span className="doc-sig-fill" />
