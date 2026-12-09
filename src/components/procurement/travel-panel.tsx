@@ -1,11 +1,12 @@
-import { useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { ArrowLeft, Printer } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { BudgetRequest } from "@/lib/budget-items";
+import type { TravelMatch } from "@/lib/budget-items";
 import { formatMoney, formatThaiDate } from "@/lib/procurement-utils";
+import { buildTravelPrintHtml, travelDraftOf } from "@/lib/budgetdm-print/travel-draft";
 
 const tripText = (trip: Record<string, unknown>, key: string) => {
   const v = trip[key];
@@ -14,19 +15,37 @@ const tripText = (trip: Record<string, unknown>, key: string) => {
 
 /** ข้อมูลไปราชการที่ดึงจากระบบงบประมาณ (ดูอย่างเดียว) — แก้ไข/พิมพ์ฟอร์มได้ที่ระบบงบประมาณ */
 export function TravelPanel({
-  entry, matched, requests, loading, onBack,
+  entry, match, requests, usedIds, onLink, onUnlink, loading, onBack,
 }: {
   entry: { ref: string; date: string; description: string; amount: number };
-  matched: BudgetRequest | null;
+  match: TravelMatch;
+  /** รหัสคำขอที่ผูกกับรายการอื่นแล้ว -> เลข บค ของรายการนั้น */
+  usedIds: Map<string, string>;
+  onLink: (requestId: string) => void;
+  onUnlink: () => void;
   /** คำขอทั้งหมดที่ดึงได้จากระบบงบประมาณ (ใช้ให้เลือกเองเมื่อจับคู่อัตโนมัติไม่ได้) */
   requests: BudgetRequest[];
   loading: boolean;
   onBack: () => void;
 }) {
-  const [pickedId, setPickedId] = useState("");
   const travelRequests = requests.filter((r) => r.travel);
-  const request = matched ?? travelRequests.find((r) => r.id === pickedId) ?? null;
+  const request = match.request;
   const t = request?.travel;
+  const draft = useMemo(() => (request ? travelDraftOf(request) : null), [request]);
+  const html = useMemo(() => (draft ? buildTravelPrintHtml(draft) : ""), [draft]);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [frameH, setFrameH] = useState(1200);
+  const onFrameLoad = () => {
+    const doc = frameRef.current?.contentDocument;
+    if (doc) setFrameH(doc.documentElement.scrollHeight + 16);
+  };
+  const printNow = async () => {
+    const w = frameRef.current?.contentWindow;
+    if (!w) return;
+    try { await w.document.fonts.ready; } catch { /* ignore */ }
+    w.focus();
+    w.print();
+  };
   const total = t ? Math.round(t.travelers.reduce((s, p) => s + p.total, 0) * 100) / 100 : 0;
   const diff = Math.round((total - entry.amount) * 100) / 100;
   const trip = t?.trip ?? {};
@@ -34,7 +53,10 @@ export function TravelPanel({
 
   return (
     <div className="space-y-4">
-      <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" /> กลับ</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" /> กลับ</Button>
+        {html && match.via !== "auto" && <Button size="sm" onClick={() => void printNow()}><Printer className="size-4" /> พิมพ์บันทึกข้อความและใบเบิกไปราชการ</Button>}
+      </div>
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2 text-lg">
@@ -54,15 +76,30 @@ export function TravelPanel({
                     ? `ระบบงบประมาณส่งคำขอมา ${requests.length} รายการ แต่ยังไม่มีรายการไปราชการที่มีข้อมูลผู้เดินทาง — ตรวจว่าระบบงบประมาณเผยแพร่เวอร์ชันล่าสุดแล้ว`
                     : "จับคู่อัตโนมัติไม่ได้ (ยอดที่จ่ายอาจไม่เท่ายอดที่ขอ) เลือกคำขอไปราชการที่ตรงกับรายการนี้ได้เลย"}
               </p>
-              {travelRequests.map((r) => (
-                <Button key={r.id} variant="outline" size="sm" className="mr-2 h-auto whitespace-normal py-1 text-left" onClick={() => setPickedId(r.id)}>
-                  {r.requestNo || r.id} · {r.travel?.project || r.description} · {r.travel?.activity} · {formatMoney(r.amount)} บาท
-                </Button>
-              ))}
+              {travelRequests.map((r) => {
+                const usedBy = usedIds.get(r.id);
+                return (
+                  <Button key={r.id} variant="outline" size="sm" disabled={!!usedBy} className="mr-2 h-auto whitespace-normal py-1 text-left" onClick={() => onLink(r.id)}>
+                    {r.requestNo || r.id} · {r.travel?.project || r.description} · {r.travel?.activity} · {formatMoney(r.amount)} บาท
+                    {usedBy ? ` (ใช้กับ ${usedBy} แล้ว)` : ""}
+                  </Button>
+                );
+              })}
+              <p className="text-xs text-muted-foreground">ทางที่แน่นอนที่สุด: ใส่เลขคำขอ (เช่น ดม017/2570) ไว้ในรายการของทะเบียนคู่จ่าย ระบบจะจับคู่ให้เองโดยไม่ต้องเลือก</p>
             </div>
           )}
           {t && request && (
             <>
+              {match.via === "auto" && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-800">
+                  <span>จับคู่ให้อัตโนมัติจากยอดเงิน/ชื่อรายการ — ตรวจว่าเป็นคำขอ {request.requestNo || request.id} ของรายการนี้จริงก่อนพิมพ์</span>
+                  <Button size="sm" onClick={() => onLink(request.id)}>ยืนยันว่าถูกต้อง</Button>
+                </div>
+              )}
+              {match.via === "linked" && (
+                <p className="text-xs text-emerald-700">ผูกกับคำขอ {request.requestNo || request.id} แล้ว <button className="underline" onClick={onUnlink}>ยกเลิกการผูก</button></p>
+              )}
+              {match.via === "key" && <p className="text-xs text-emerald-700">จับคู่จากเลขคำขอ {request.requestNo} ที่ระบุในรายการ</p>}
               <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
                 <p><span className="text-muted-foreground">เลขคำขอ:</span> {request.requestNo || "-"}</p>
                 <p><span className="text-muted-foreground">วันที่:</span> {request.date ? formatThaiDate(request.date) : "-"}</p>
@@ -106,11 +143,17 @@ export function TravelPanel({
                 </table>
               </div>
               {diff !== 0 && <p className="text-amber-600">ยอดตามคำขอ ({formatMoney(total)}) ไม่เท่ากับยอดในทะเบียนคู่จ่าย ({formatMoney(entry.amount)}) — ถ้าเบิกจ่ายบางส่วนถือว่าปกติ ถ้าไม่ใช่ให้ตรวจรายการ</p>}
-              <p className="text-xs text-muted-foreground">ข้อมูลนี้ดึงจากระบบงบประมาณ แก้ไขและพิมพ์ฟอร์มไปราชการ (บันทึกข้อความ / แบบ 8708 / บก 111) ได้ที่ระบบงบประมาณ</p>
+              {!html && <p className="text-xs text-amber-600">ระบบงบประมาณยังไม่ส่งข้อมูลสำหรับพิมพ์ (draft) มา — เผยแพร่ระบบงบประมาณเวอร์ชันล่าสุดก่อน</p>}
+              <p className="text-xs text-muted-foreground">ข้อมูลนี้ดึงจากระบบงบประมาณ ถ้าต้องแก้ไขให้แก้ที่ระบบงบประมาณแล้วกลับมาโหลดใหม่</p>
             </>
           )}
         </CardContent>
       </Card>
+      {html && (
+        <div className="overflow-x-auto rounded-lg border bg-muted/30">
+          <iframe ref={frameRef} title="ตัวอย่างบันทึกข้อความไปราชการ" srcDoc={html} onLoad={onFrameLoad} className="mx-auto block w-full min-w-[820px] border-0" style={{ height: frameH }} />
+        </div>
+      )}
     </div>
   );
 }
