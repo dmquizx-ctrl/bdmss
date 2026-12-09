@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -13,13 +14,18 @@ const tripText = (trip: Record<string, unknown>, key: string) => {
 
 /** ข้อมูลไปราชการที่ดึงจากระบบงบประมาณ (ดูอย่างเดียว) — แก้ไข/พิมพ์ฟอร์มได้ที่ระบบงบประมาณ */
 export function TravelPanel({
-  entry, request, loading, onBack,
+  entry, matched, requests, loading, onBack,
 }: {
   entry: { ref: string; date: string; description: string; amount: number };
-  request: BudgetRequest | null;
+  matched: BudgetRequest | null;
+  /** คำขอทั้งหมดที่ดึงได้จากระบบงบประมาณ (ใช้ให้เลือกเองเมื่อจับคู่อัตโนมัติไม่ได้) */
+  requests: BudgetRequest[];
   loading: boolean;
   onBack: () => void;
 }) {
+  const [pickedId, setPickedId] = useState("");
+  const travelRequests = requests.filter((r) => r.travel);
+  const request = matched ?? travelRequests.find((r) => r.id === pickedId) ?? null;
   const t = request?.travel;
   const total = t ? Math.round(t.travelers.reduce((s, p) => s + p.total, 0) * 100) / 100 : 0;
   const diff = Math.round((total - entry.amount) * 100) / 100;
@@ -40,9 +46,20 @@ export function TravelPanel({
         <CardContent className="space-y-3 text-sm">
           {loading && <p className="text-muted-foreground">กำลังดึงข้อมูลจากระบบงบประมาณ...</p>}
           {!loading && !t && (
-            <p className="text-amber-600">
-              ไม่พบคำขอไปราชการที่ยอดและชื่อรายการตรงกับรายการนี้ในระบบงบประมาณ ตรวจว่าคำขอบันทึกยอด {formatMoney(entry.amount)} บาท และเผยแพร่ระบบงบประมาณเวอร์ชันล่าสุดแล้ว
-            </p>
+            <div className="space-y-2">
+              <p className="text-amber-600">
+                {requests.length === 0
+                  ? "ยังไม่ได้ข้อมูลจากระบบงบประมาณ"
+                  : travelRequests.length === 0
+                    ? `ระบบงบประมาณส่งคำขอมา ${requests.length} รายการ แต่ยังไม่มีรายการไปราชการที่มีข้อมูลผู้เดินทาง — ตรวจว่าระบบงบประมาณเผยแพร่เวอร์ชันล่าสุดแล้ว`
+                    : "จับคู่อัตโนมัติไม่ได้ (ยอดที่จ่ายอาจไม่เท่ายอดที่ขอ) เลือกคำขอไปราชการที่ตรงกับรายการนี้ได้เลย"}
+              </p>
+              {travelRequests.map((r) => (
+                <Button key={r.id} variant="outline" size="sm" className="mr-2 h-auto whitespace-normal py-1 text-left" onClick={() => setPickedId(r.id)}>
+                  {r.requestNo || r.id} · {r.travel?.project || r.description} · {r.travel?.activity} · {formatMoney(r.amount)} บาท
+                </Button>
+              ))}
+            </div>
           )}
           {t && request && (
             <>
@@ -88,7 +105,7 @@ export function TravelPanel({
                   </tbody>
                 </table>
               </div>
-              {diff !== 0 && <p className="text-destructive">ยอดรวมผู้เดินทาง ({formatMoney(total)}) ไม่ตรงกับยอดในทะเบียนคู่จ่าย ({formatMoney(entry.amount)})</p>}
+              {diff !== 0 && <p className="text-amber-600">ยอดตามคำขอ ({formatMoney(total)}) ไม่เท่ากับยอดในทะเบียนคู่จ่าย ({formatMoney(entry.amount)}) — ถ้าเบิกจ่ายบางส่วนถือว่าปกติ ถ้าไม่ใช่ให้ตรวจรายการ</p>}
               <p className="text-xs text-muted-foreground">ข้อมูลนี้ดึงจากระบบงบประมาณ แก้ไขและพิมพ์ฟอร์มไปราชการ (บันทึกข้อความ / แบบ 8708 / บก 111) ได้ที่ระบบงบประมาณ</p>
             </>
           )}
