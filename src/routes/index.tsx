@@ -4,6 +4,7 @@ import { Eye, EyeOff } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { usernameToSyntheticEmail } from "@/lib/login-identity";
+import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -25,11 +26,12 @@ export const Route = createFileRoute("/")({
   component: LoginPage,
 });
 
-/* ปรับสีหน้า login ได้ที่นี่ที่เดียว */
+/* ปรับสีหน้า login ได้ที่นี่ที่เดียว — ใช้โทนเขียว-ทองเดียวกับธีมของระบบใน styles.css */
 const PAGE_BACKGROUND =
-  "linear-gradient(135deg, #1e3a8a 0%, #0e7490 55%, #2dd4bf 100%)"; // น้ำเงินเข้ม → ฟ้าเขียว → เขียวมิ้นต์
-const ACCENT = "#0f766e"; // สีหัวเรื่อง ปุ่ม และกรอบช่องกรอกตอนคลิก
-const ACCENT_HOVER = "#115e59";
+  "linear-gradient(135deg, oklch(0.3 0.08 158) 0%, oklch(0.44 0.11 154) 55%, oklch(0.6 0.13 158) 100%)"; // เขียวเข้ม → เขียว → เขียวสด
+const ACCENT = "oklch(0.44 0.11 154)"; // สีหัวเรื่อง ปุ่ม และกรอบช่องกรอกตอนคลิก
+const ACCENT_HOVER = "oklch(0.37 0.1 155)";
+const GOLD = "oklch(0.84 0.15 82)"; // สีทองเดียวกับ --accent ของธีม ใช้เป็นจุดเน้น
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -68,11 +70,11 @@ function LoginPage() {
   }
 
   const inputClass =
-    "h-11 w-full rounded-md border border-slate-200 bg-slate-50 px-3 text-base text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25";
+    "h-10 w-full rounded-md border border-slate-200 bg-slate-50 px-3 text-[16px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25";
 
   return (
     <main
-      className="flex min-h-svh items-center justify-center px-4 py-10"
+      className="relative flex min-h-svh flex-col items-center justify-center overflow-hidden px-4 py-10"
       style={
         {
           background: PAGE_BACKGROUND,
@@ -81,10 +83,44 @@ function LoginPage() {
         } as CSSProperties
       }
     >
-      <div className="w-full max-w-[448px] rounded-xl bg-white p-6 shadow-2xl sm:p-8">
-        <div className="mb-6 text-center">
-          <h1 className="text-2xl font-bold text-[var(--accent)]">ระบบบริหารงานพัสดุ</h1>
-          <p className="mt-1 text-lg text-slate-500">โรงเรียนบ้านดอนมูล</p>
+      {/* วงกลมโปร่งแสงตกแต่งพื้นหลัง */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -left-24 -top-24 size-72 rounded-full opacity-20"
+        style={{ background: GOLD }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-32 -right-20 size-96 rounded-full border-[28px] border-white/10"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-24 left-[12%] size-24 rounded-full border-4 border-white/10"
+      />
+
+      <div
+        className="relative w-full max-w-[400px] rounded-xl border-t-4 bg-white p-6 shadow-2xl sm:p-7"
+        style={{ borderTopColor: GOLD }}
+      >
+        <div className="mb-5 text-center">
+          <img
+            src="/school-logo.png"
+            alt="ตราโรงเรียนบ้านดอนมูล"
+            width={96}
+            height={94}
+            className="mx-auto mb-3 h-24 w-auto"
+          />
+          <h1 className="font-display text-xl font-bold text-[var(--accent)]">
+            ระบบบริหารงานพัสดุ
+          </h1>
+          <p className="font-serif mt-0.5 text-base font-semibold text-slate-600">
+            โรงเรียนบ้านดอนมูล
+          </p>
+          <div
+            aria-hidden="true"
+            className="mx-auto mt-3 h-1 w-12 rounded-full"
+            style={{ background: GOLD }}
+          />
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -146,12 +182,16 @@ function LoginPage() {
           <button
             type="submit"
             disabled={loading || !username.trim() || !password}
-            className="h-11 w-full rounded-md bg-[var(--accent)] text-base font-semibold text-white transition hover:bg-[var(--accent-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+            className="font-display h-10 w-full rounded-md bg-[var(--accent)] text-[16px] font-semibold text-white transition hover:bg-[var(--accent-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loading ? "กำลังเข้าสู่ระบบ..." : "เข้าสู่ระบบ"}
           </button>
         </form>
       </div>
+
+      <p className="relative mt-5 text-center text-sm text-white/80">
+        โรงเรียนบ้านดอนมูล · ปีงบประมาณ {getThaiFiscalYear(new Date())}
+      </p>
     </main>
   );
 }
