@@ -788,7 +788,8 @@ export const documentCss = `
 .doc-th-opt .doc-check{vertical-align:-.3mm}
 .doc-approve{margin-top:3mm;break-inside:avoid}.doc-approve>p{padding-left:16mm}
 .doc-note{margin-top:2mm!important}
-.util-ev .doc-table{table-layout:fixed;margin:6mm 0 0;font-size:calc(var(--doc-fs) - 1pt)}
+.util-ev,.util-ev p,.util-ev .doc-table,.util-ev .doc-table th,.util-ev .doc-table td{font-size:var(--doc-fs)}
+.util-ev .doc-table{table-layout:fixed;margin:6mm 0 0}
 .util-ev .doc-table th,.util-ev .doc-table td{height:11mm;padding:0 2.5mm}
 .util-ev .doc-table th{background:#f0f0f0;text-align:center;vertical-align:middle}
 .util-ev .doc-table td.right{text-align:right}
