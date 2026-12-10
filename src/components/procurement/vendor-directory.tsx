@@ -107,3 +107,48 @@ export function VendorSyncBar({
     </div>
   );
 }
+
+/** รายชื่อผู้ขายจากฐานข้อมูลกลาง แสดงเป็นปุ่ม คลิกเลือกได้ทันที (ไม่ต้องพิมพ์) */
+export function VendorPicker({
+  list, status, selectedName, onPick,
+}: {
+  list: VendorRecord[];
+  status: "loading" | "ok" | "error";
+  selectedName: string;
+  onPick: (name: string) => void;
+}) {
+  if (status === "error") return null;
+  const selected = normVendorName(selectedName);
+  return (
+    <div className="sm:col-span-2" data-testid="vendor-picker">
+      <p className="mb-1.5 text-sm font-medium">
+        เลือกผู้ขายจากรายชื่อกลาง{status === "ok" ? ` (${list.length} ร้าน)` : ""}
+      </p>
+      {status === "loading" ? (
+        <p className="text-xs text-muted-foreground">กำลังโหลดรายชื่อผู้ขายจากฐานข้อมูล…</p>
+      ) : list.length === 0 ? (
+        <p className="text-xs text-muted-foreground">ยังไม่มีผู้ขายในรายชื่อกลาง — กรอกข้อมูลร้านด้านล่าง แล้วกด "บันทึกเข้ารายชื่อกลาง" ครั้งต่อไปจะเลือกได้ทันที</p>
+      ) : (
+        <div className="flex max-h-44 flex-wrap gap-2 overflow-y-auto rounded-lg border bg-muted/20 p-2">
+          {list.map((v, i) => {
+            const active = normVendorName(v.name) === selected;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                title={[v.address1, v.address2, v.taxId ? `เลขผู้เสียภาษี ${v.taxId}` : ""].filter(Boolean).join(" · ")}
+                onClick={() => onPick(v.name)}
+                className={`rounded-full border px-3 py-1.5 text-left text-sm transition-colors ${
+                  active ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:border-primary/50 hover:bg-primary/5"
+                }`}
+              >
+                <span className="mr-1.5 text-xs opacity-70">{i + 1}.</span>
+                {v.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
