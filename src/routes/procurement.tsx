@@ -43,6 +43,7 @@ import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
 import { useVendorDirectory, VendorPicker, VendorSyncBar } from "@/components/procurement/vendor-directory";
 import { normVendorName } from "@/lib/vendors";
 import { addRice, parseLunchTable } from "@/lib/lunch-import";
+import { downloadLunchTemplate, fiscalMonths } from "@/lib/lunch-template";
 import {
   addDaysIso,
   defaultProjectName,
@@ -998,6 +999,9 @@ function LunchEditor({
   type ImpRow = { date: string; raw: string; edited?: string; skip?: boolean };
   const [imp, setImp] = useState<null | { file: string; rows: ImpRow[]; holidays: string[]; warnings: string[]; from: string; to: string }>(null);
   const [rice, setRice] = useState(true);
+  const tplMonths = fiscalMonths(job.docDate || entry.date || toIsoDate(new Date()));
+  const [tplMonth, setTplMonth] = useState("");
+  const tplKey = tplMonths.find((m) => m.key === (tplMonth || job.docDate.slice(0, 7)))?.key ?? tplMonths[0]!.key;
   const [impBusy, setImpBusy] = useState(false);
   const [impErr, setImpErr] = useState("");
   const readMenuFile = async (file: File) => {
@@ -1122,7 +1126,10 @@ function LunchEditor({
         <CardHeader><CardTitle className="text-base">นำเข้ารายการอาหารจากไฟล์ (.xlsx / .csv)</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
-            <a className="text-sm font-medium text-primary underline underline-offset-2" href="/lunch-menu-template.xlsx" download>ดาวน์โหลดไฟล์ต้นแบบ (.xlsx)</a>
+            <select aria-label="เลือกเดือนของไฟล์ต้นแบบ" className="h-9 rounded-md border bg-background px-2 text-sm" value={tplKey} onChange={(e) => setTplMonth(e.target.value)}>
+              {tplMonths.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+            </select>
+            <Button type="button" variant="outline" size="sm" onClick={() => downloadLunchTemplate(tplKey)}>ดาวน์โหลดไฟล์ต้นแบบ (.xlsx)</Button>
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted">
               <FileUp className="size-4" /> {impBusy ? "กำลังอ่านไฟล์…" : "เลือกไฟล์เมนูอาหาร"}
               <input type="file" accept=".xlsx,.csv,text/csv" hidden disabled={impBusy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void readMenuFile(f); e.target.value = ""; }} />
