@@ -40,6 +40,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { getLedgerExport } from "@/lib/ledger.functions";
 import { analyzeLedgerRows, mapLedgerRows, parseCsv, type LedgerEntry } from "@/lib/ledger";
 import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
+import { useVendorDirectory, VendorSyncBar } from "@/components/procurement/vendor-directory";
+import { normVendorName } from "@/lib/vendors";
 import { addRice, parseLunchTable } from "@/lib/lunch-import";
 import {
   addDaysIso,
@@ -696,11 +698,22 @@ function Editor({
     Object.values(jobs).forEach((j) => j.items.forEach((i) => i.name && m.set(i.name, { unit: i.unit, price: i.price })));
     return m;
   }, [jobs]);
-  const vendors = useMemo(() => {
+  const vendorDir = useVendorDirectory();
+  // ผู้ขายที่เคยกรอกในเครื่องนี้ (เดิม) รวมกับรายชื่อกลางบนเซิร์ฟเวอร์ — ถ้าชื่อซ้ำ ใช้ข้อมูลจากรายชื่อกลาง
+  const localVendors = useMemo(() => {
     const m = new Map<string, Vendor>();
     Object.values(jobs).forEach((j) => j.vendor.name && m.set(j.vendor.name, j.vendor));
     return m;
   }, [jobs]);
+  const vendors = useMemo(() => {
+    const m = new Map<string, Vendor>(localVendors);
+    vendorDir.list.forEach((v) => m.set(v.name, { ...emptyVendor, ...v }));
+    return m;
+  }, [localVendors, vendorDir.list]);
+  const localOnlyVendors = useMemo(() => {
+    const central = new Set(vendorDir.list.map((v) => normVendorName(v.name)));
+    return Array.from(localVendors.values()).filter((v) => !central.has(normVendorName(v.name)));
+  }, [localVendors, vendorDir.list]);
 
   const total = job.items.reduce((s, i) => s + i.qty * i.price, 0);
   const diff = Math.round((total - entry.amount) * 100) / 100;
@@ -769,6 +782,7 @@ function Editor({
               }} />
               <datalist id="vendor-list">{Array.from(vendors.keys()).map((n) => <option key={n} value={n} />)}</datalist>
             </Field>
+            <VendorSyncBar vendor={job.vendor} dir={vendorDir} localOnly={vendorDir.status === "ok" ? localOnlyVendors : []} />
             <Field label="ที่อยู่ บรรทัด 1"><Input value={job.vendor.address1} onChange={(e) => setVendor({ address1: e.target.value })} /></Field>
             <Field label="ที่อยู่ บรรทัด 2"><Input value={job.vendor.address2} onChange={(e) => setVendor({ address2: e.target.value })} /></Field>
             <Field label="โทรศัพท์"><Input value={job.vendor.phone} onChange={(e) => setVendor({ phone: e.target.value })} /></Field>
