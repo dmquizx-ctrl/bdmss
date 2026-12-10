@@ -157,6 +157,14 @@ export function toThaiDigits(s: string): string {
   return s.replace(/[0-9]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x0e50 - 0x30));
 }
 
+/** แปลงเลขอารบิกเป็นเลขไทยเฉพาะ "ข้อความ" ในสตริง HTML — ไม่แตะแท็ก/แอตทริบิวต์ (เช่น style="width:20mm") , <style>, <script> และเอนทิตี (&#160;) */
+export function thaiDigitsInHtml(html: string): string {
+  return html
+    .split(/(<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]*>|&#?\w+;)/i)
+    .map((part, i) => (i % 2 === 1 ? part : toThaiDigits(part)))
+    .join("");
+}
+
 /** ข้อความตั้งต้นของบันทึกข้อความขอส่งคืนเงินดอกเบี้ยเงินอุดหนุนอาหารกลางวันให้ อบต. (แก้ไขได้ในหน้าจอ) */
 export function interestReturnMemoDefaults(amount: number, schoolName: string) {
   const money = `${formatMoney(amount)} บาท (${thaiBahtText(amount)})`;
