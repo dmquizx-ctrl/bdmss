@@ -307,8 +307,10 @@ function ProcurementPage() {
     return () => { alive = false; };
   }, [ledger.status, ledger.entries]);
   const kindOf = (e: LedgerEntry): JobKind => {
-    if (kinds[e.ref]) return kinds[e.ref];
     const guess = guessJobKind(`${e.typeText} ${e.description}`);
+    // ชื่อรายการเป็นสาธารณูปโภค -> เป็นค่าสาธารณูปโภคเสมอ แม้เคยเลือกเป็นจัดซื้อ/จัดจ้างไว้ผิด (เลือกประเภทอื่นที่ไม่ใช่ซื้อ/จ้างเองยังได้)
+    if (guess === "utility" && (!kinds[e.ref] || kinds[e.ref] === "buy" || kinds[e.ref] === "hire" || kinds[e.ref] === "unknown")) return "utility";
+    if (kinds[e.ref]) return kinds[e.ref];
     // อาหารกลางวัน / สาธารณูปโภค / บันทึกข้อความ: ชื่อรายการบอกชัดเจน ใช้ก่อนประเภทจากระบบงบประมาณ (ที่มีแค่ซื้อ/จ้าง/ไปราชการ)
     if (guess === "lunch" || guess === "utility" || guess === "memo") return guess;
     return budgetKinds[e.ref] ?? guess;
