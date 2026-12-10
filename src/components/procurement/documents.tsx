@@ -1093,11 +1093,6 @@ export function renderDocument(index: number, d: DocData) {
 export const documentCss = `
 @font-face{font-family:"TH Sarabun New";src:local("TH Sarabun New"),local("THSarabunNew"),url("/__l5e/assets-v1/b23ac8e0-ae1b-4a3a-9d51-be379d210205/th-sarabun-psk.woff") format("woff");font-weight:400 500}
 @font-face{font-family:"TH Sarabun New";src:local("TH Sarabun New Bold"),local("THSarabunNew-Bold"),url("/__l5e/assets-v1/8715e2a4-7c23-4a0b-adfc-d2713fcb6606/th-sarabun-psk-bold.woff") format("woff");font-weight:600 900}
-.doc-scroll{max-height:78vh;overflow-y:scroll;overflow-x:hidden;scrollbar-width:auto;scrollbar-color:var(--primary,#16a34a) #e5e7eb}
-.doc-scroll::-webkit-scrollbar{display:block;width:16px}
-.doc-scroll::-webkit-scrollbar-track{background:#e5e7eb;border-radius:8px}
-.doc-scroll::-webkit-scrollbar-thumb{background:var(--primary,#16a34a);border-radius:8px;border:3px solid #e5e7eb;min-height:48px}
-.doc-scroll::-webkit-scrollbar-thumb:hover{filter:brightness(.9)}
 .doc-sheet{--doc-fs:16pt;font-family:"TH Sarabun New","TH SarabunPSK","Sarabun",sans-serif;font-size:var(--doc-fs);line-height:1.12;color:#000;background:#fff}
 .doc-sheet *{box-sizing:border-box}
 .doc-page{width:210mm;min-height:297mm;padding:12mm 17mm 14mm 20mm;background:#fff;margin:0 auto 12px;box-shadow:0 1px 6px rgba(0,0,0,.18);position:relative}
