@@ -21,6 +21,8 @@ describe("procurement utils", () => {
     expect(guessJobKind("จ้างซ่อมแอร์")).toBe("hire");
     expect(guessJobKind("จ่ายเงินโครงการทัศนศึกษา")).toBe("unknown");
     expect(guessJobKind("จ่ายเงินดอกเบี้ยคืนคลัง")).toBe("memo");
+    expect(guessJobKind("จ่ายเงินค่าอาหารกลางวัน งวดที่ 3")).toBe("lunch");
+    expect(guessJobKind("ส่งคืนดอกเบี้ยเงินอุดหนุนอาหารกลางวัน")).toBe("memo");
     expect(guessJobKind("จ่ายเงินคืน อบต")).toBe("memo");
   });
 });
