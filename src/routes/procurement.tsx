@@ -28,6 +28,7 @@ import {
   lunchDayAmount,
 } from "@/components/procurement/documents";
 import { BudgetFill } from "@/components/procurement/budget-fill";
+import { LunchSyncBar } from "@/components/procurement/lunch-sync-bar";
 import { getBudgetKinds, getUtilityBudget, type UtilityBudget } from "@/lib/budget.functions";
 import { budgetKindFor, fiscalMonthName, fiscalMonthOf, sumActual, matchTravelRequest, type BudgetRequest } from "@/lib/budget-items";
 import { TravelPanel } from "@/components/procurement/travel-panel";
@@ -414,6 +415,8 @@ function ProcurementPage() {
           entry={entry}
           job={lj}
           update={(patch) => setLunchJobs((all) => ({ ...all, [entry.ref]: { ...lj, ...patch } }))}
+          hasLocal={entry.ref in lunchJobs}
+          applyRemote={(data) => setLunchJobs((all) => ({ ...all, [entry.ref]: data }))}
           settings={settings}
           onBack={() => setSelected(null)}
         />
@@ -984,11 +987,13 @@ function weekdaysBetween(from: string, to: string): string[] {
 }
 
 function LunchEditor({
-  entry, job, update, settings, onBack,
+  entry, job, update, hasLocal, applyRemote, settings, onBack,
 }: {
   entry: LedgerEntry;
   job: LunchJob;
   update: (patch: Partial<LunchJob>) => void;
+  hasLocal: boolean;
+  applyRemote: (data: LunchJob) => void;
   settings: Settings;
   onBack: () => void;
 }) {
@@ -1076,6 +1081,8 @@ function LunchEditor({
         <span className="font-semibold">{entry.description}</span>
         <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
       </div>
+
+      <LunchSyncBar syncKey={`lunch:${entry.ref}`} job={job} hasLocal={hasLocal} apply={applyRemote} />
 
       <div className="doc-skip grid gap-4 lg:grid-cols-2">
         <Card>
