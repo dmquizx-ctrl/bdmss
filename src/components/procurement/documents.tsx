@@ -1094,7 +1094,7 @@ export const documentCss = `
 @font-face{font-family:"TH Sarabun New";src:local("TH Sarabun New"),local("THSarabunNew"),url("/__l5e/assets-v1/b23ac8e0-ae1b-4a3a-9d51-be379d210205/th-sarabun-psk.woff") format("woff");font-weight:400 500}
 @font-face{font-family:"TH Sarabun New";src:local("TH Sarabun New Bold"),local("THSarabunNew-Bold"),url("/__l5e/assets-v1/8715e2a4-7c23-4a0b-adfc-d2713fcb6606/th-sarabun-psk-bold.woff") format("woff");font-weight:600 900}
 .doc-scroll{max-height:78vh;overflow-y:scroll;overflow-x:hidden;scrollbar-width:auto;scrollbar-color:var(--primary,#16a34a) #e5e7eb}
-.doc-scroll::-webkit-scrollbar{width:16px}
+.doc-scroll::-webkit-scrollbar{display:block;width:16px}
 .doc-scroll::-webkit-scrollbar-track{background:#e5e7eb;border-radius:8px}
 .doc-scroll::-webkit-scrollbar-thumb{background:var(--primary,#16a34a);border-radius:8px;border:3px solid #e5e7eb;min-height:48px}
 .doc-scroll::-webkit-scrollbar-thumb:hover{filter:brightness(.9)}
