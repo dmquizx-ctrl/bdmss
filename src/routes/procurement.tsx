@@ -601,7 +601,7 @@ function ProcurementPage() {
                       </td>
                     </tr>
                   )}
-                  <tr className={`border-t ${egp ? "bg-red-50 text-red-700 hover:bg-red-100" : k === "utility" ? "bg-sky-50 hover:bg-sky-100" : "hover:bg-muted/30"}`}>
+                  <tr className={`border-t ${k === "utility" ? "bg-sky-50 hover:bg-sky-100" : k === "memo" ? "bg-amber-50 hover:bg-amber-100" : egp ? "bg-red-50 text-red-700 hover:bg-red-100" : "hover:bg-muted/30"}`}>
                     <td className="p-3"><Badge variant="outline">{e.ref}</Badge></td>
                     <td className="whitespace-nowrap p-3">{formatThaiDate(e.date)}</td>
                     <td className="p-3">
@@ -615,7 +615,7 @@ function ProcurementPage() {
                     </td>
                     <td className={`p-3 text-right tabular-nums ${egp ? "font-bold text-red-600" : ""}`}>{formatMoney(e.amount)}</td>
                     <td className="p-3">
-                      <select className={`h-8 rounded-md border px-1 text-xs ${k === "utility" ? "border-sky-300 bg-sky-100 text-sky-900" : "bg-background"}`} value={k} onChange={(ev) => chooseKind(e, ev.target.value as JobKind)}>
+                      <select className={`h-8 rounded-md border px-1 text-xs ${k === "utility" ? "border-sky-300 bg-sky-100 text-sky-900" : k === "memo" ? "border-amber-300 bg-amber-100 text-amber-900" : "bg-background"}`} value={k} onChange={(ev) => chooseKind(e, ev.target.value as JobKind)}>
                         <option value="unknown">{kindLabel.unknown}</option>
                         <option value="buy">{kindLabel.buy}</option>
                         <option value="hire">{kindLabel.hire}</option>
