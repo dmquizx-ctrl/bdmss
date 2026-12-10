@@ -18,6 +18,14 @@ import {
   type DocData,
   type DocItem,
   type Person,
+  type LunchData,
+  type LunchRow,
+  lunchTitles,
+  renderLunchDocument,
+  lunchTotal,
+  lunchTax,
+  lunchNet,
+  lunchDayAmount,
 } from "@/components/procurement/documents";
 import { BudgetFill } from "@/components/procurement/budget-fill";
 import { getBudgetKinds, getUtilityBudget, type UtilityBudget } from "@/lib/budget.functions";
@@ -83,6 +91,13 @@ type UtilJob = {
   evidenceCount?: number | null;
 };
 
+type LunchJob = {
+  docDate: string; contractNo: string; contractDate: string; contractTotal: number; periodNo: string;
+  contractor: { name: string; address: string; taxId: string };
+  students: number; rate: number; whtRate: number; rows: LunchRow[]; committee: Person[];
+  projectNo: string; contractCtrlNo: string; inspectCtrlNo: string; schoolTaxId: string;
+};
+
 type MemoJob = { docDate: string; docNo: string; subject: string; to: string; enclosure: string; paragraphs: string[] };
 
 const emptyVendor: Vendor = {
@@ -135,9 +150,9 @@ const CUSTOM_PAYER = "__custom__";
 /** วงเงินเกินนี้ไม่ทำในระบบนี้ ต้องส่งต่อให้ผู้รับผิดชอบดำเนินการใน e-GP */
 const EGP_LIMIT = 5000;
 const isOverEgp = (amount: number) => amount > EGP_LIMIT;
-function EgpBadge({ amount, className = "ml-2" }: { amount: number; className?: string }) {
+function EgpBadge({ amount }: { amount: number }) {
   if (!isOverEgp(amount)) return null;
-  return <Badge variant="destructive" className={`whitespace-nowrap ${className}`}>เกิน {formatMoney(EGP_LIMIT)} · ทำใน e-GP</Badge>;
+  return <Badge variant="destructive" className="ml-2 whitespace-nowrap">เกิน {formatMoney(EGP_LIMIT)} · ทำใน e-GP</Badge>;
 }
 /** บัญชีธนาคารของโรงเรียน (ตามรายการบัญชีในทะเบียนคู่จ่าย) — ตัวแรกเป็นค่าเริ่มต้นของชุดค่าสาธารณูปโภค */
 const SCHOOL_ACCOUNTS = [
@@ -148,7 +163,7 @@ const SCHOOL_ACCOUNTS = [
   { name: "บัญชีเงินรายได้สถานศึกษา", no: "983-7-64355-2" },
 ].map((a) => ({ ...a, text: `${a.name} เลขที่บัญชี ${a.no}` }));
 
-const kindLabel: Record<JobKind, string> = { buy: "จัดซื้อ", hire: "จัดจ้าง", travel: "ไปราชการ", utility: "ค่าสาธารณูปโภค", memo: "บันทึกข้อความ", unknown: "ยังไม่จัดประเภท" };
+const kindLabel: Record<JobKind, string> = { buy: "จัดซื้อ", hire: "จัดจ้าง", travel: "ไปราชการ", utility: "ค่าสาธารณูปโภค", memo: "บันทึกข้อความ", lunch: "อาหารกลางวัน", unknown: "ยังไม่จัดประเภท" };
 
 /** วัดความกว้างกล่องพรีวิว เพื่อซูมเอกสารให้พอดีจอ (ไม่ต้องเลื่อนซ้าย-ขวา) */
 function useBoxWidth<T extends HTMLElement>() {
@@ -241,6 +256,7 @@ function ProcurementPage() {
   const settings: Settings = { ...defaultSettings, ...rawSettings };
   const [utilJobs, setUtilJobs] = usePersistent<Record<string, UtilJob>>("bdmss.utiljobs.v1", {});
   const [memoJobs, setMemoJobs] = usePersistent<Record<string, MemoJob>>("bdmss.memojobs.v1", {});
+  const [lunchJobs, setLunchJobs] = usePersistent<Record<string, LunchJob>>("bdmss.lunchjobs.v1", {});
   const [search, setSearch] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | JobKind>("all");
   const [month, setMonth] = useState("all");
@@ -387,6 +403,23 @@ function ProcurementPage() {
     );
   }
 
+  if (entry && kindOf(entry) === "lunch") {
+    const prev = Object.values(lunchJobs).at(-1);
+    const lj: LunchJob = lunchJobs[entry.ref] ?? defaultLunchJob(entry, prev);
+    return (
+      <AppShell>
+        <style>{documentCss}</style>
+        <LunchEditor
+          entry={entry}
+          job={lj}
+          update={(patch) => setLunchJobs((all) => ({ ...all, [entry.ref]: { ...lj, ...patch } }))}
+          settings={settings}
+          onBack={() => setSelected(null)}
+        />
+      </AppShell>
+    );
+  }
+
   if (entry && kindOf(entry) === "memo") {
     const defaults = interestReturnMemoDefaults(entry.amount, settings.school.name);
     const savedMj = memoJobs[entry.ref];
@@ -485,6 +518,7 @@ function ProcurementPage() {
                 <option value="travel">ไปราชการ</option>
                 <option value="utility">ค่าสาธารณูปโภค</option>
                 <option value="memo">บันทึกข้อความ</option>
+                <option value="lunch">อาหารกลางวัน</option>
                 <option value="unknown">ยังไม่จัดประเภท</option>
               </select>
             </Field>
@@ -553,6 +587,7 @@ function ProcurementPage() {
             <tbody>
               {rows.map((e, idx) => {
                 const k = kindOf(e);
+                const egp = isOverEgp(e.amount) && k !== "lunch"; // งานอาหารกลางวันทำเอกสารในระบบนี้ ไม่ส่ง e-GP ตามเกณฑ์ 5,000
                 const ym = e.date.slice(0, 7);
                 const newMonth = idx === 0 || rows[idx - 1].date.slice(0, 7) !== ym;
                 const inMonth = newMonth ? rows.filter((x) => x.date.slice(0, 7) === ym) : [];
@@ -568,19 +603,11 @@ function ProcurementPage() {
                       </td>
                     </tr>
                   )}
-                  <tr className={`border-t ${isOverEgp(e.amount) ? "bg-red-50 text-red-700 hover:bg-red-100" : "hover:bg-muted/30"}`}>
+                  <tr className={`border-t ${egp ? "bg-red-50 text-red-700 hover:bg-red-100" : "hover:bg-muted/30"}`}>
                     <td className="p-3"><Badge variant="outline">{e.ref}</Badge></td>
                     <td className="whitespace-nowrap p-3">{formatThaiDate(e.date)}</td>
-                    <td className="p-3">
-                      <div>{e.description}</div>
-                      {isOverEgp(e.amount) || jobs[e.ref]?.done ? (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          <EgpBadge amount={e.amount} className="" />
-                          {jobs[e.ref]?.done ? <Badge>ทำเอกสารแล้ว</Badge> : null}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className={`p-3 text-right tabular-nums ${isOverEgp(e.amount) ? "font-bold text-red-600" : ""}`}>{formatMoney(e.amount)}</td>
+                    <td className="p-3">{e.description}<EgpBadge amount={egp ? e.amount : 0} />{jobs[e.ref]?.done ? <Badge className="ml-2">ทำเอกสารแล้ว</Badge> : null}</td>
+                    <td className={`p-3 text-right tabular-nums ${egp ? "font-bold text-red-600" : ""}`}>{formatMoney(e.amount)}</td>
                     <td className="p-3">
                       <select className="h-8 rounded-md border bg-background px-1 text-xs" value={k} onChange={(ev) => chooseKind(e, ev.target.value as JobKind)}>
                         <option value="unknown">{kindLabel.unknown}</option>
@@ -589,6 +616,7 @@ function ProcurementPage() {
                         <option value="travel">{kindLabel.travel}</option>
                         <option value="utility">{kindLabel.utility}</option>
                         <option value="memo">{kindLabel.memo}</option>
+                        <option value="lunch">{kindLabel.lunch}</option>
                       </select>
                       {!kinds[e.ref] && budgetKinds[e.ref] === k ? <p className="mt-0.5 text-[10px] text-emerald-600">จากระบบงบประมาณ</p> : null}
                     </td>
@@ -799,7 +827,7 @@ function Editor({
       </div>
 
 
-      <div ref={boxRef} className="doc-zoom overflow-x-hidden rounded-xl bg-muted/50 p-3">
+      <div ref={boxRef} className="doc-zoom doc-scroll rounded-xl bg-muted/50 p-3">
         <div ref={fitRef} className="doc-print-area doc-sheet">
           {documentTitles.map((_, i) => (
             <div key={i} data-doc={i} style={{ zoom: scale(210) }}>
@@ -884,11 +912,209 @@ function MemoEditor({
         <ScrollNav previewRef={boxRef} />
       </div>
 
-      <div ref={boxRef} className="doc-zoom overflow-x-hidden rounded-xl bg-muted/50 p-3">
+      <div ref={boxRef} className="doc-zoom doc-scroll rounded-xl bg-muted/50 p-3">
         <div ref={fitRef} className="doc-print-area doc-sheet">
           <div data-doc={0} style={{ zoom: scale }}>
             {renderMemoDocument(data)}
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const defaultLunchJob = (entry: LedgerEntry, prev?: LunchJob): LunchJob => ({
+  docDate: entry.date || toIsoDate(new Date()),
+  contractNo: prev?.contractNo ?? "",
+  contractDate: prev?.contractDate ?? "",
+  contractTotal: prev?.contractTotal ?? 0,
+  periodNo: prev && /^\d+$/.test(prev.periodNo) ? String(Number(prev.periodNo) + 1) : "",
+  contractor: prev?.contractor ?? { name: "", address: "", taxId: "" },
+  students: prev?.students ?? 0,
+  rate: prev?.rate ?? 27,
+  whtRate: prev?.whtRate ?? 1,
+  rows: [],
+  committee: prev?.committee ?? [
+    { name: "นายเกรียงศักดิ์ สุทา", pos: "" },
+    { name: "นางสาวพิมพ์ใจ เกื้อกูลวงศ์", pos: "" },
+    { name: "นางสาวชลากร อุ่นปวง", pos: "" },
+  ],
+  projectNo: prev?.projectNo ?? "",
+  contractCtrlNo: prev?.contractCtrlNo ?? "",
+  inspectCtrlNo: "",
+  schoolTaxId: prev?.schoolTaxId ?? "0 9940 00459 49 1",
+});
+
+/** วันทำการ (จันทร์–ศุกร์) ระหว่างสองวันที่ — วันหยุดนักขัตฤกษ์ให้ลบแถวเอง */
+function weekdaysBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  const a = new Date(`${from}T00:00:00`), b = new Date(`${to}T00:00:00`);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return out;
+  for (let d = a; d <= b && out.length < 62; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    if (d.getDay() !== 0 && d.getDay() !== 6) out.push(toIsoDate(d));
+  }
+  return out;
+}
+
+function LunchEditor({
+  entry, job, update, settings, onBack,
+}: {
+  entry: LedgerEntry;
+  job: LunchJob;
+  update: (patch: Partial<LunchJob>) => void;
+  settings: Settings;
+  onBack: () => void;
+}) {
+  const fitRef = useDocFit<HTMLDivElement>();
+  const [boxRef, boxW] = useBoxWidth<HTMLDivElement>();
+  const scale = boxW ? Math.max(0.3, Math.min(1.5, (boxW - 32) / (210 * PX_PER_MM))) : 1;
+  const [gen, setGen] = useState({ from: "", to: "" });
+  const printNow = (idx: number | null) => { if (fitRef.current) printDocs(fitRef.current, idx); };
+
+  const data: LunchData = {
+    ref: entry.ref,
+    docDate: job.docDate,
+    contractNo: job.contractNo,
+    contractDate: job.contractDate,
+    contractTotal: job.contractTotal,
+    periodNo: job.periodNo,
+    contractor: job.contractor,
+    students: job.students,
+    rate: job.rate,
+    whtRate: job.whtRate,
+    rows: job.rows,
+    committee: job.committee,
+    projectNo: job.projectNo,
+    contractCtrlNo: job.contractCtrlNo,
+    inspectCtrlNo: job.inspectCtrlNo,
+    schoolTaxId: job.schoolTaxId,
+    officer: settings.officer,
+    head: settings.head,
+    director: settings.director,
+    payer: settings.finance,
+    school: settings.school,
+  };
+  const total = lunchTotal(data), tax = lunchTax(data), net = lunchNet(data);
+  const matches = Math.abs(total - entry.amount) < 0.005 || Math.abs(net - entry.amount) < 0.005;
+  const blocked = !job.contractor.name.trim() ? "กรอกชื่อผู้รับจ้างก่อนพิมพ์"
+    : !job.rows.length ? "เพิ่มรายการอาหารรายวันก่อนพิมพ์"
+    : !job.students ? "กรอกจำนวนนักเรียนก่อนพิมพ์"
+    : !matches ? `ยอดรวมในเอกสาร ${formatMoney(total)} ไม่ตรงกับยอดทะเบียน ${formatMoney(entry.amount)}` : "";
+  const confirmPrint = (fn: () => void) => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) fn(); };
+  const setRow = (i: number, patch: Partial<LunchRow>) => update({ rows: job.rows.map((r, k) => (k === i ? { ...r, ...patch } : r)) });
+  const setContractor = (patch: Partial<LunchJob["contractor"]>) => update({ contractor: { ...job.contractor, ...patch } });
+  const num = (v: string) => (v === "" ? 0 : Number(v) || 0);
+
+  return (
+    <div id="editor-top" className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
+      <div className="doc-skip flex flex-wrap items-center gap-3">
+        <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" /> กลับรายการ</Button>
+        <Badge variant="outline">{entry.ref}</Badge>
+        <Badge>อาหารกลางวัน</Badge>
+        <span className="font-semibold">{entry.description}</span>
+        <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
+      </div>
+
+      <div className="doc-skip grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle className="text-base">1) ผู้รับจ้างและสัญญาจ้าง</CardTitle></CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            <Field label="ชื่อผู้รับจ้าง" className="sm:col-span-2"><Input value={job.contractor.name} onChange={(e) => setContractor({ name: e.target.value })} /></Field>
+            <Field label="ที่อยู่ผู้รับจ้าง (เช่น 120 หมู่ 8 ตำบล… อำเภอ… จังหวัด…)" className="sm:col-span-2"><Input value={job.contractor.address} onChange={(e) => setContractor({ address: e.target.value })} /></Field>
+            <Field label="เลขประจำตัวประชาชน/ผู้เสียภาษีผู้รับจ้าง" className="sm:col-span-2"><Input value={job.contractor.taxId} onChange={(e) => setContractor({ taxId: e.target.value })} /></Field>
+            <Field label="สัญญาจ้างเลขที่ (เช่น 09/2569)"><Input value={job.contractNo} onChange={(e) => update({ contractNo: e.target.value })} /></Field>
+            <Field label="ลงวันที่ (สัญญา)"><Input type="date" value={job.contractDate} onChange={(e) => update({ contractDate: e.target.value })} /></Field>
+            <Field label="วงเงินตามสัญญาทั้งสัญญา (บาท)"><Input type="number" min={0} value={job.contractTotal || ""} onChange={(e) => update({ contractTotal: num(e.target.value) })} /></Field>
+            <Field label="งวดที่"><Input value={job.periodNo} onChange={(e) => update({ periodNo: e.target.value })} /></Field>
+            <Field label="จำนวนนักเรียน (คน)"><Input type="number" min={0} value={job.students || ""} onChange={(e) => update({ students: num(e.target.value) })} /></Field>
+            <Field label="อัตราต่อคนต่อวัน (บาท)"><Input type="number" min={0} step="0.01" value={job.rate || ""} onChange={(e) => update({ rate: num(e.target.value) })} /></Field>
+            <Field label="หักภาษี ณ ที่จ่าย (%)"><Input type="number" min={0} step="0.1" value={job.whtRate} onChange={(e) => update({ whtRate: num(e.target.value) })} /></Field>
+            <Field label="วันที่ทำเอกสาร"><Input type="date" value={job.docDate} onChange={(e) => update({ docDate: e.target.value })} /></Field>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle className="text-base">2) คณะกรรมการตรวจรับและเลขอ้างอิง e-GP</CardTitle></CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            {job.committee.map((m, i) => (
+              <Field key={i} label={i === 0 ? "ประธานกรรมการตรวจรับ" : `กรรมการคนที่ ${i}`} className="sm:col-span-2">
+                <select
+                  className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  value={m.name}
+                  onChange={(e) => update({ committee: job.committee.map((c, k) => (k === i ? { ...c, name: e.target.value } : c)) })}
+                >
+                  <option value="">— เลือกรายชื่อ —</option>
+                  {m.name && !STAFF_NAMES.includes(m.name) ? <option value={m.name}>{m.name}</option> : null}
+                  {STAFF_NAMES.map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </Field>
+            ))}
+            <Field label="เลขที่โครงการ (e-GP)"><Input value={job.projectNo} onChange={(e) => update({ projectNo: e.target.value })} /></Field>
+            <Field label="เลขคุมสัญญา"><Input value={job.contractCtrlNo} onChange={(e) => update({ contractCtrlNo: e.target.value })} /></Field>
+            <Field label="เลขคุมตรวจรับ (ของงวดนี้)"><Input value={job.inspectCtrlNo} onChange={(e) => update({ inspectCtrlNo: e.target.value })} /></Field>
+            <Field label="เลขประจำตัวผู้เสียภาษีของโรงเรียน"><Input value={job.schoolTaxId} onChange={(e) => update({ schoolTaxId: e.target.value })} /></Field>
+            <p className="text-sm text-muted-foreground sm:col-span-2">
+              ผู้ลงนาม: เจ้าหน้าที่พัสดุ {settings.officer.name} · หัวหน้า {settings.head.name} · ผู้อำนวยการ {settings.director.name} · ผู้จ่ายเงิน {settings.finance.name} — แก้ได้ที่การตั้งค่าเอกสาร
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card className="doc-skip">
+        <CardHeader><CardTitle className="text-base">3) รายการอาหารรายวัน ({job.rows.length} วัน)</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap items-end gap-2">
+            <Field label="สร้างวันทำการ จากวันที่"><Input type="date" value={gen.from} onChange={(e) => setGen({ ...gen, from: e.target.value })} /></Field>
+            <Field label="ถึงวันที่"><Input type="date" value={gen.to} onChange={(e) => setGen({ ...gen, to: e.target.value })} /></Field>
+            <Button
+              variant="outline" size="sm"
+              disabled={!gen.from || !gen.to}
+              onClick={() => {
+                const keep = new Map(job.rows.map((r) => [r.date, r.menu]));
+                update({ rows: weekdaysBetween(gen.from, gen.to).map((d) => ({ date: d, menu: keep.get(d) ?? "" })) });
+              }}
+            ><Wand2 className="size-4" /> สร้างแถว (ข้ามเสาร์-อาทิตย์)</Button>
+            <Button variant="outline" size="sm" onClick={() => update({ rows: [...job.rows, { date: job.rows.at(-1)?.date ?? job.docDate, menu: "" }] })}><Plus className="size-4" /> เพิ่มวัน</Button>
+          </div>
+          <p className="text-xs text-muted-foreground">สร้างแถวแล้วลบวันหยุดนักขัตฤกษ์ออกเอง · พิมพ์เมนู 1 รายการต่อ 1 บรรทัด ระบบจะใส่เลขข้อให้</p>
+          {job.rows.map((r, i) => (
+            <div key={i} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[11rem_1fr_auto]">
+              <Input type="date" value={r.date} onChange={(e) => setRow(i, { date: e.target.value })} />
+              <Textarea rows={3} placeholder={"ข้าวสวย\nแกงจืดหมูสับ\nผลไม้"} value={r.menu} onChange={(e) => setRow(i, { menu: e.target.value })} />
+              <Button variant="ghost" size="icon" aria-label="ลบวัน" onClick={() => update({ rows: job.rows.filter((_, k) => k !== i) })}><Trash2 className="size-4" /></Button>
+            </div>
+          ))}
+          <div className={`rounded-lg border p-3 text-sm ${matches ? "" : "border-red-300 bg-red-50 text-red-700"}`}>
+            {job.rows.length} วัน × {job.students} คน × {job.rate} บาท = <b>{formatMoney(total)}</b> บาท ({formatMoney(lunchDayAmount(data))} บาท/วัน)
+            {" "}· หัก ณ ที่จ่าย {job.whtRate}% = {formatMoney(tax)} · จ่ายจริง <b>{formatMoney(net)}</b>
+            {matches ? <span className="ml-2 text-emerald-600">✓ ตรงกับยอดทะเบียน</span> : <p className="mt-1 font-medium">ไม่ตรงกับยอดทะเบียน {formatMoney(entry.amount)} บาท — ตรวจจำนวนวัน/นักเรียน/อัตรา</p>}
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="doc-skip sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur">
+        <Button size="lg" onClick={() => confirmPrint(() => printNow(null))}>
+          <Printer className="size-5" /> พิมพ์ออกเครื่องพิมพ์ ({lunchTitles.length} ใบ)
+        </Button>
+        <select className="h-10 rounded-md border bg-background px-2 text-sm" value="" onChange={(e) => { if (e.target.value === "") return; const i = Number(e.target.value); confirmPrint(() => printNow(i)); e.target.value = ""; }}>
+          <option value="">พิมพ์ทีละใบ...</option>
+          {lunchTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
+        </select>
+        <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
+        <ScrollNav previewRef={boxRef} />
+      </div>
+
+      <div ref={boxRef} className="doc-zoom doc-scroll rounded-xl bg-muted/50 p-3">
+        <div ref={fitRef} className="doc-print-area doc-sheet">
+          {lunchTitles.map((_, i) => (
+            <div key={i} data-doc={i} style={{ zoom: scale }}>
+              <div className="doc-skip mb-1 flex items-center justify-between gap-2 px-1">
+                <span className="text-xs text-muted-foreground">{i + 1}. {lunchTitles[i]}</span>
+                <Button variant="outline" size="sm" onClick={() => confirmPrint(() => printNow(i))}><Printer className="size-4" /> พิมพ์ใบนี้</Button>
+              </div>
+              {renderLunchDocument(i, data)}
+            </div>
+          ))}
         </div>
       </div>
     </div>
@@ -1145,7 +1371,7 @@ function UtilityEditor({
       </div>
 
 
-      <div ref={boxRef} className="doc-zoom overflow-x-hidden rounded-xl bg-muted/50 p-3">
+      <div ref={boxRef} className="doc-zoom doc-scroll rounded-xl bg-muted/50 p-3">
         <div ref={fitRef} className="doc-print-area doc-sheet">
           {utilityTitles.map((_, i) => (
             <div key={i} data-doc={i} style={{ zoom: scale(i === 1 ? 297 : 210) }}>
