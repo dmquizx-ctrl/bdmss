@@ -65,3 +65,11 @@ describe("ledger mapping", () => {
     expect(rows[0]).toMatchObject({ ref: "บค16/70", date: "2026-12-04", amount: 3780 });
   });
 });
+
+import { thaiDigitsInHtml } from "@/lib/procurement-utils";
+describe("thaiDigitsInHtml", () => {
+  it("แปลงเฉพาะข้อความ ไม่แตะแท็ก/สไตล์/เอนทิตี", () => {
+    const html = '<style>.a{width:20mm}</style><p style="width:20mm">วันที่ 8 ธ.ค. 2569&#160;&nbsp;1,234.50</p><script>var x=1;</script>';
+    expect(thaiDigitsInHtml(html)).toBe('<style>.a{width:20mm}</style><p style="width:20mm">วันที่ ๘ ธ.ค. ๒๕๖๙&#160;&nbsp;๑,๒๓๔.๕๐</p><script>var x=1;</script>');
+  });
+});
