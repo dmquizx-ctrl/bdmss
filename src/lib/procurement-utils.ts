@@ -1,4 +1,4 @@
-export type JobKind = "buy" | "hire" | "travel" | "utility" | "memo" | "unknown";
+export type JobKind = "buy" | "hire" | "travel" | "utility" | "memo" | "lunch" | "unknown";
 
 const digits = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
 const places = ["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน"];
@@ -81,6 +81,9 @@ const memoWords = ["ดอกเบี้ย", "คืนคลัง", "คื�
 /** ไปราชการ/เดินทาง — เจ้าหน้าที่แก้เองได้ */
 const travelWords = ["ไปราชการ", "เดินทางไปราชการ", "ค่าพาหนะ", "ค่าเบี้ยเลี้ยง", "เบี้ยเลี้ยง", "ที่พัก"];
 
+/** จ้างเหมาทำอาหารกลางวัน (ชุดเอกสารเบิกจ่ายเงินอุดหนุนอาหารกลางวัน) — รายการ "ดอกเบี้ย..อาหารกลางวัน" ยังเป็นบันทึกข้อความเพราะตรวจ memoWords ก่อน */
+const lunchWords = ["อาหารกลางวัน"];
+
 const utilityWords = ["สาธารณูปโภค", "ค่าน้ำ", "ค่าไฟ", "ประปา", "ไฟฟ้า", "อินเทอร์เน็ต", "อินเตอร์เน็ต", "โทรศัพท์"];
 
 const thaiShortMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
@@ -94,6 +97,7 @@ export function thaiShortMonth(iso: string): string {
 /** เดาประเภทจากชื่อรายการ — เจ้าหน้าที่แก้เองได้ */
 export function guessJobKind(description: string): JobKind {
   if (memoWords.some((w) => description.includes(w))) return "memo";
+  if (lunchWords.some((w) => description.includes(w))) return "lunch";
   if (utilityWords.some((w) => description.includes(w))) return "utility";
   if (travelWords.some((w) => description.includes(w))) return "travel";
   if (hireWords.some((w) => description.includes(w))) return "hire";
