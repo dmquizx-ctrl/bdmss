@@ -85,8 +85,18 @@ export function LunchSyncBar<T>({ syncKey, job, hasLocal, apply }: { syncKey: st
   return (
     <div className={`doc-skip flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm ${state === "conflict" || state === "error" ? "border-red-300 bg-red-50 text-red-700" : ""}`}>
       {state === "loading" ? "กำลังโหลดข้อมูลจากส่วนกลาง… (รอสักครู่ก่อนแก้ไข)"
-        : state === "saving" || pending ? "กำลังบันทึกขึ้นส่วนกลาง…"
-        : state === "saved" ? "✓ ข้อมูลตรงกับส่วนกลางแล้ว"
+        : state === "saving" || pending ? (
+          <>
+            <span>กำลังบันทึกขึ้นส่วนกลาง…</span>
+            {state !== "saving" && <Button size="sm" onClick={() => void push(meta.current?.version ?? null)}>บันทึกตอนนี้</Button>}
+          </>
+        )
+        : state === "saved" ? (
+          <>
+            <span>✓ ข้อมูลตรงกับส่วนกลางแล้ว</span>
+            <Button size="sm" variant="outline" onClick={() => void sync()}>ตรวจ/บันทึกอีกครั้ง</Button>
+          </>
+        )
         : state === "conflict" ? (
           <>
             <span>ข้อมูลในเครื่องนี้ไม่ตรงกับส่วนกลาง (อาจมีเครื่องอื่นแก้ไว้) เลือกว่าจะใช้ชุดไหน</span>
