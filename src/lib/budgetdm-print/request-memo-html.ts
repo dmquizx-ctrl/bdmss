@@ -1,3 +1,4 @@
+import { thaiDigitsInHtml } from "../procurement-utils";
 import { GARUDA_DATA_URI } from "./garuda-data";
 import { resolveStaffName } from "./staff";
 import {
@@ -169,7 +170,7 @@ export function buildBlankDetailHtml({
   sheets?: number;
   noteSheets?: NoteSheets;
 }): string {
-  return `<!doctype html><html lang="th"><head><meta charset="utf-8"/>${docBase()}<title>ใบรายละเอียดต่อท้าย (เปล่า)</title><style>${CSS}</style></head><body>${buildBlankDetailSheets(work, docNo, sheets, noteSheets)}</body></html>`;
+  return thaiDigitsInHtml(`<!doctype html><html lang="th"><head><meta charset="utf-8"/>${docBase()}<title>ใบรายละเอียดต่อท้าย (เปล่า)</title><style>${CSS}</style></head><body>${buildBlankDetailSheets(work, docNo, sheets, noteSheets)}</body></html>`);
 }
 
 /** สั่งพิมพ์ใบรายละเอียดต่อท้ายเปล่าทันที ผ่าน iframe ซ่อน (ไม่พึ่งป๊อปอัป) */
@@ -605,7 +606,7 @@ export function buildMemoHtml({
   // ไปราชการ: บันทึกข้อความไปราชการ + ใบเบิก (แบบ 8708/บก 111) ทั้งชุด · จัดซื้อ/จัดจ้าง: บันทึกขอใช้งบเดิม
   const blankPages = buildBlankDetailSheets(work, draft.doc_no ?? "", blankSheets, blankNoteSheets);
   const pages = (isTravel ? buildTravelMemo(draft) + buildTravelForms(draft, amount) : page1 + page2 + page3) + blankPages;
-  return `<!doctype html><html lang="th"><head><meta charset="utf-8"/><base href="${esc(
+  return thaiDigitsInHtml(`<!doctype html><html lang="th"><head><meta charset="utf-8"/><base href="${esc(
     typeof location !== "undefined" ? location.origin + "/" : "/",
   )}"/><title>คำขอใช้งบประมาณ</title><style>${CSS}</style></head><body>${pages}<script>
 /* ถ้าฟอนต์ทำให้หน้า 1 ยาวเกินพื้นที่พิมพ์ A4 (วัดจากความสูงกระดาษจริง 296mm หักขอบ) ให้ย่อทั้งหน้าลงพอดี (กันตารางความเห็นถูกตัด) */
@@ -621,5 +622,5 @@ f.style.zoom='';var h=f.scrollHeight;if(h>avail)f.style.zoom=String(Math.max(0.7
 document.fonts.ready.then(function(){var pr=document.createElement('div');pr.style.cssText='position:absolute;visibility:hidden;width:100mm;height:0';document.body.appendChild(pr);var mm=pr.offsetWidth/100;document.body.removeChild(pr);
 document.querySelectorAll('.page.tf').forEach(function(p){var f=p.querySelector('.fit');if(!f)return;var cs=getComputedStyle(p),avail=(p.classList.contains('land')?209:296)*mm-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);
 f.style.zoom='';var h=f.scrollHeight;if(h>avail)f.style.zoom=String(avail/h*0.99);});});
-</script></body></html>`;
+</script></body></html>`);
 }
