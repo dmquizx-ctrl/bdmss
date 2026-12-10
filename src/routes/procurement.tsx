@@ -238,7 +238,6 @@ function ProcurementPage() {
   });
   const [kinds, setKinds] = usePersistent<Record<string, JobKind>>("bdmss.kinds.v1", {});
   // จำประเภทที่เลือกไว้ตาม "ชื่อรายการ" — รายการอื่นที่ชื่อเหมือนกันจะถูกจัดประเภทให้อัตโนมัติ
-  const [kindsByDesc, setKindsByDesc] = usePersistent<Record<string, JobKind>>("bdmss.kindsbydesc.v1", {});
   const [jobs, setJobs] = usePersistent<Record<string, Job>>("bdmss.jobs.v1", {});
   const [rawSettings, setSettings] = usePersistent<Settings>("bdmss.docsettings.v1", defaultSettings);
   const settings: Settings = { ...defaultSettings, ...rawSettings };
@@ -293,7 +292,11 @@ function ProcurementPage() {
         if (!ok.length) { setBudgetKindInfo({ state: "error", total: 0, typed: 0, keys: [], error: results.find((r) => r.err)?.err ?? "" }); return; }
         const requests = ok.flatMap((v) => v.requests);
         const found: Record<string, "buy" | "hire" | "travel"> = {};
+        // ยอดเงินซ้ำกันหลายรายการในทะเบียน (เช่น 9,067.25 สองรายการ) จับคู่กับคำขอรายใดไม่ได้แน่ชัด -> ไม่เดาประเภทให้ทั้งกลุ่ม
+        const amountCount = new Map<number, number>();
+        for (const e of ledger.entries) { const c = Math.round(e.amount * 100); amountCount.set(c, (amountCount.get(c) ?? 0) + 1); }
         for (const e of ledger.entries) {
+          if ((amountCount.get(Math.round(e.amount * 100)) ?? 0) > 1) continue;
           const k = budgetKindFor(e, requests);
           if (k) found[e.ref] = k;
         }
@@ -307,18 +310,16 @@ function ProcurementPage() {
     if (kinds[e.ref]) return kinds[e.ref];
     const guess = guessJobKind(`${e.typeText} ${e.description}`);
     // อาหารกลางวัน / สาธารณูปโภค / บันทึกข้อความ: ชื่อรายการบอกชัดเจน ใช้ก่อนประเภทจากระบบงบประมาณ (ที่มีแค่ซื้อ/จ้าง/ไปราชการ)
-    // เลือกประเภทเองในรายการได้เสมอ และระบบจำไว้ตามชื่อรายการ
-    if (guess === "lunch" || guess === "utility" || guess === "memo") return kindsByDesc[descKey(e)] ?? guess;
-    return budgetKinds[e.ref] ?? kindsByDesc[descKey(e)] ?? guess;
+    if (guess === "lunch" || guess === "utility" || guess === "memo") return guess;
+    return budgetKinds[e.ref] ?? guess;
   };
+  // ประเภทผูกกับเลข บค ของรายการนั้นเท่านั้น — ไม่จำตามชื่อรายการ เพื่อไม่ให้ไปเปลี่ยนรายการอื่นที่ชื่อเหมือนกัน
   const chooseKind = (e: LedgerEntry, kind: JobKind) => {
-    setKinds((all) => ({ ...all, [e.ref]: kind }));
-    // เลือกประเภทจริง (ไม่ใช่ "ยังไม่จัดประเภท") -> จำไว้ใช้กับรายการชื่อเดียวกันทั้งหมด
-    setKindsByDesc((all) => {
-      const next = { ...all };
-      if (kind === "unknown") delete next[descKey(e)]; else next[descKey(e)] = kind;
-      return next;
-    });
+    if (kind === "unknown") {
+      setKinds((all) => { const { [e.ref]: _drop, ...rest } = all; return rest; });
+    } else {
+      setKinds((all) => ({ ...all, [e.ref]: kind }));
+    }
   };
   const months = useMemo(
     () => Array.from(new Set(ledger.entries.map((e) => e.date.slice(0, 7)).filter(Boolean))).sort().reverse(),
@@ -598,7 +599,7 @@ function ProcurementPage() {
                       </td>
                     </tr>
                   )}
-                  <tr className={`border-t ${egp ? "bg-red-50 text-red-700 hover:bg-red-100" : "hover:bg-muted/30"}`}>
+                  <tr className={`border-t ${egp ? "bg-red-50 text-red-700 hover:bg-red-100" : k === "utility" ? "bg-sky-50 hover:bg-sky-100" : "hover:bg-muted/30"}`}>
                     <td className="p-3"><Badge variant="outline">{e.ref}</Badge></td>
                     <td className="whitespace-nowrap p-3">{formatThaiDate(e.date)}</td>
                     <td className="p-3">
@@ -612,7 +613,7 @@ function ProcurementPage() {
                     </td>
                     <td className={`p-3 text-right tabular-nums ${egp ? "font-bold text-red-600" : ""}`}>{formatMoney(e.amount)}</td>
                     <td className="p-3">
-                      <select className="h-8 rounded-md border bg-background px-1 text-xs" value={k} onChange={(ev) => chooseKind(e, ev.target.value as JobKind)}>
+                      <select className={`h-8 rounded-md border px-1 text-xs ${k === "utility" ? "border-sky-300 bg-sky-100 text-sky-900" : "bg-background"}`} value={k} onChange={(ev) => chooseKind(e, ev.target.value as JobKind)}>
                         <option value="unknown">{kindLabel.unknown}</option>
                         <option value="buy">{kindLabel.buy}</option>
                         <option value="hire">{kindLabel.hire}</option>
