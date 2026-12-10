@@ -50,8 +50,16 @@ function dateParts(iso: string) {
 
 /* ---------- องค์ประกอบพื้นฐานของแบบฟอร์ม ---------- */
 function Page({ children, tight, land, memo, extra, innerRef }: { children: ReactNode; tight?: boolean; land?: boolean; memo?: boolean; extra?: string; innerRef?: Ref<HTMLElement> }) {
+  const own = useRef<HTMLElement | null>(null);
+  // เอกสารราชการทุกใบใช้เลขไทย — แปลงหลังวาดทุกครั้ง (ทั้งหน้าจอและฉบับที่ส่งพิมพ์)
+  useIsoLayoutEffect(() => { if (own.current) applyThaiDigits(own.current); });
+  const setRef = (el: HTMLElement | null) => {
+    own.current = el;
+    if (typeof innerRef === "function") innerRef(el);
+    else if (innerRef) (innerRef as { current: HTMLElement | null }).current = el;
+  };
   return (
-    <section ref={innerRef} className={["doc-page", tight ? "tight" : "", land ? "land" : "", memo ? "memo" : "", extra ?? ""].filter(Boolean).join(" ")}>
+    <section ref={setRef} className={["doc-page", tight ? "tight" : "", land ? "land" : "", memo ? "memo" : "", extra ?? ""].filter(Boolean).join(" ")}>
       <div className="doc-fit">{children}</div>
     </section>
   );
@@ -113,6 +121,7 @@ export function printDocs(root: HTMLElement, idx: number | null = null) {
       const c = el.cloneNode(true) as HTMLElement;
       c.style.zoom = "";
       c.querySelectorAll(".doc-skip").forEach((n) => n.remove());
+      applyThaiDigits(c);
       return c.outerHTML;
     })
     .join("");
@@ -200,7 +209,6 @@ function Memo({
 }: { school: string; no: string; date: string; subject: string; to: string; children: ReactNode }) {
   const d = dateParts(date);
   const ref = useRef<HTMLElement>(null);
-  useIsoLayoutEffect(() => { if (ref.current) applyThaiDigits(ref.current); });
   return (
     <Page memo innerRef={ref}>
       <div className="doc-memo-head">
@@ -994,7 +1002,6 @@ function LunchTaxCert({ l }: { l: LunchData }) {
 
 function LunchEgp({ l }: { l: LunchData }) {
   const ref = useRef<HTMLElement>(null);
-  useIsoLayoutEffect(() => { if (ref.current) applyThaiDigits(ref.current); });
   const total = lunchTotal(l);
   const chair = l.committee[0], members = l.committee.slice(1);
   return (
