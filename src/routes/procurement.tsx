@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowDown, ArrowLeft, ArrowUp, FileUp, Printer, RefreshCw, Plus, Trash2, Wand2 } from "lucide-react";
+import { ArrowLeft, FileUp, Printer, RefreshCw, Plus, Trash2, Wand2 } from "lucide-react";
 
 import { AppShell } from "@/components/inventory/app-shell";
 import {
@@ -40,6 +40,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { getLedgerExport } from "@/lib/ledger.functions";
 import { analyzeLedgerRows, mapLedgerRows, parseCsv, type LedgerEntry } from "@/lib/ledger";
 import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
+import { addRice, parseLunchTable } from "@/lib/lunch-import";
 import {
   addDaysIso,
   defaultProjectName,
@@ -226,19 +227,6 @@ function StaffPersonFields({
     </>
   );
 }
-/** ปุ่มเลื่อนหน้าในแถบพิมพ์ด้านล่าง: ขึ้นไปแก้ฟอร์มด้านบน / ลงไปดูตัวอย่างเอกสาร (ไม่ต้องลากเลื่อนเอง) */
-function ScrollNav({ previewRef }: { previewRef: { current: HTMLElement | null } }) {
-  return (
-    <div className="ml-auto flex items-center gap-2">
-      <Button type="button" variant="outline" size="sm" onClick={() => document.getElementById("editor-top")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-        <ArrowUp className="size-4" /> ขึ้นแก้ฟอร์ม
-      </Button>
-      <Button type="button" variant="outline" size="sm" onClick={() => previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-        <ArrowDown className="size-4" /> ดูเอกสาร
-      </Button>
-    </div>
-  );
-}
 function PositionDatalist() {
   const all = Array.from(new Set([...POSITION_OPTIONS, "ผู้อำนวยการโรงเรียน", "ครูอัตราจ้าง", "เจ้าหน้าที่ธุรการ", "นักการภารโรง"]));
   return <datalist id="position-list">{all.map((n) => <option key={n} value={n} />)}</datalist>;
@@ -318,8 +306,9 @@ function ProcurementPage() {
   const kindOf = (e: LedgerEntry): JobKind => {
     if (kinds[e.ref]) return kinds[e.ref];
     const guess = guessJobKind(`${e.typeText} ${e.description}`);
-    // ชื่อรายการมี "อาหารกลางวัน" -> ใช้ชุดเอกสารอาหารกลางวัน แม้ระบบงบประมาณจะส่งมาเป็น "จัดจ้าง" (เลือกประเภทเองในรายการได้เสมอ)
-    if (guess === "lunch") return kindsByDesc[descKey(e)] ?? "lunch";
+    // อาหารกลางวัน / สาธารณูปโภค / บันทึกข้อความ: ชื่อรายการบอกชัดเจน ใช้ก่อนประเภทจากระบบงบประมาณ (ที่มีแค่ซื้อ/จ้าง/ไปราชการ)
+    // เลือกประเภทเองในรายการได้เสมอ และระบบจำไว้ตามชื่อรายการ
+    if (guess === "lunch" || guess === "utility" || guess === "memo") return kindsByDesc[descKey(e)] ?? guess;
     return budgetKinds[e.ref] ?? kindsByDesc[descKey(e)] ?? guess;
   };
   const chooseKind = (e: LedgerEntry, kind: JobKind) => {
@@ -593,7 +582,7 @@ function ProcurementPage() {
             <tbody>
               {rows.map((e, idx) => {
                 const k = kindOf(e);
-                const egp = isOverEgp(e.amount) && k !== "lunch"; // งานอาหารกลางวันทำเอกสารในระบบนี้ ไม่ส่ง e-GP ตามเกณฑ์ 5,000
+                const egp = isOverEgp(e.amount) && (k === "buy" || k === "hire" || k === "unknown"); // ป้ายแดงเฉพาะงานจัดซื้อ/จัดจ้างที่ต้องทำใน e-GP (สาธารณูปโภค อาหารกลางวัน ไปราชการ บันทึกข้อความ ไม่ใช่)
                 const ym = e.date.slice(0, 7);
                 const newMonth = idx === 0 || rows[idx - 1].date.slice(0, 7) !== ym;
                 const inMonth = newMonth ? rows.filter((x) => x.date.slice(0, 7) === ym) : [];
@@ -837,11 +826,10 @@ function Editor({
           {documentTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
         </select>
         <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
-        <ScrollNav previewRef={boxRef} />
       </div>
 
 
-      <div ref={boxRef} className="doc-zoom doc-scroll rounded-xl bg-muted/50 p-3">
+      <div ref={boxRef} className="doc-zoom overflow-x-hidden rounded-xl bg-muted/50 p-3">
         <div ref={fitRef} className="doc-print-area doc-sheet">
           {documentTitles.map((_, i) => (
             <div key={i} data-doc={i} style={{ zoom: scale(210) }}>
@@ -892,7 +880,7 @@ function MemoEditor({
         <Badge variant="outline">{entry.ref}</Badge>
         <Badge>บันทึกข้อความ</Badge>
         <span className="font-semibold">{entry.description}</span>
-        <span className={`ml-auto text-lg font-bold tabular-nums ${isOverEgp(entry.amount) ? "text-red-600" : ""}`}>{formatMoney(entry.amount)} บาท<EgpBadge amount={entry.amount} /></span>
+        <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
       </div>
 
       <Card className="doc-skip">
@@ -923,10 +911,9 @@ function MemoEditor({
       <div className="doc-skip sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur">
         <Button size="lg" onClick={printNow}><Printer className="size-5" /> พิมพ์ออกเครื่องพิมพ์ (1 หน้า)</Button>
         <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
-        <ScrollNav previewRef={boxRef} />
       </div>
 
-      <div ref={boxRef} className="doc-zoom doc-scroll rounded-xl bg-muted/50 p-3">
+      <div ref={boxRef} className="doc-zoom overflow-x-hidden rounded-xl bg-muted/50 p-3">
         <div ref={fitRef} className="doc-print-area doc-sheet">
           <div data-doc={0} style={{ zoom: scale }}>
             {renderMemoDocument(data)}
@@ -983,6 +970,38 @@ function LunchEditor({
   const [boxRef, boxW] = useBoxWidth<HTMLDivElement>();
   const scale = boxW ? Math.max(0.3, Math.min(1.5, (boxW - 32) / (210 * PX_PER_MM))) : 1;
   const [gen, setGen] = useState({ from: "", to: "" });
+  type ImpRow = { date: string; raw: string; edited?: string; skip?: boolean };
+  const [imp, setImp] = useState<null | { file: string; rows: ImpRow[]; holidays: string[]; warnings: string[]; from: string; to: string }>(null);
+  const [rice, setRice] = useState(true);
+  const [impBusy, setImpBusy] = useState(false);
+  const [impErr, setImpErr] = useState("");
+  const readMenuFile = async (file: File) => {
+    setImpErr(""); setImpBusy(true);
+    try {
+      let table: unknown[][];
+      if (/\.csv$/i.test(file.name)) table = parseCsv(await file.text());
+      else {
+        const { readSheet } = await import("read-excel-file/universal-single-thread");
+        table = (await readSheet(file)) as unknown[][];
+      }
+      const res = parseLunchTable(table);
+      if (!res.rows.length) { setImp(null); setImpErr('ไม่พบรายการอาหารในไฟล์ — ตรวจว่ามีหัวตาราง "วันที่" และ "เมนู 1…" (ดาวน์โหลดไฟล์ต้นแบบด้านบนเป็นตัวอย่าง)'); return; }
+      setImp({ file: file.name, rows: res.rows.map((r) => ({ date: r.date, raw: r.menu })), holidays: res.holidays, warnings: res.warnings, from: res.rows[0].date, to: res.rows[res.rows.length - 1].date });
+    } catch {
+      setImp(null); setImpErr("อ่านไฟล์ไม่ได้ — ใช้ไฟล์ .xlsx (ไม่ใช่ .xls เก่า) หรือ .csv ที่บันทึกเป็น UTF-8");
+    } finally { setImpBusy(false); }
+  };
+  const impMenu = (r: ImpRow) => r.edited ?? (rice ? addRice(r.raw) : r.raw);
+  const impInRange = (r: ImpRow) => !!imp && r.date >= imp.from && r.date <= imp.to;
+  const impPicked = imp ? imp.rows.filter((r) => impInRange(r) && !r.skip) : [];
+  const setImpRow = (date: string, patch: Partial<ImpRow>) => setImp((cur) => (cur ? { ...cur, rows: cur.rows.map((r) => (r.date === date ? { ...r, ...patch } : r)) } : cur));
+  const doImport = () => {
+    if (!impPicked.length) return;
+    if (job.rows.length && !window.confirm(`แทนที่รายการอาหารเดิม ${job.rows.length} วัน ด้วยรายการที่นำเข้า ${impPicked.length} วัน ?`)) return;
+    update({ rows: impPicked.map((r) => ({ date: r.date, menu: impMenu(r) })) });
+    setImp(null);
+    document.getElementById("lunch-rows")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const printNow = (idx: number | null) => { if (fitRef.current) printDocs(fitRef.current, idx); };
 
   const data: LunchData = {
@@ -1075,6 +1094,43 @@ function LunchEditor({
       </div>
 
       <Card className="doc-skip">
+        <CardHeader><CardTitle className="text-base">นำเข้ารายการอาหารจากไฟล์ (.xlsx / .csv)</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <a className="text-sm font-medium text-primary underline underline-offset-2" href="/lunch-menu-template.xlsx" download>ดาวน์โหลดไฟล์ต้นแบบ (.xlsx)</a>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted">
+              <FileUp className="size-4" /> {impBusy ? "กำลังอ่านไฟล์…" : "เลือกไฟล์เมนูอาหาร"}
+              <input type="file" accept=".xlsx,.csv,text/csv" hidden disabled={impBusy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void readMenuFile(f); e.target.value = ""; }} />
+            </label>
+            <label className="inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={rice} onChange={(e) => setRice(e.target.checked)} /> เติม "ข้าวสวยขาว" ให้วันที่ไม่มีข้าว/เส้น</label>
+          </div>
+          {impErr ? <p className="text-sm font-medium text-red-600">{impErr}</p> : null}
+          {imp ? (
+            <div className="space-y-3 rounded-lg border p-3">
+              <p className="text-sm">ไฟล์ <b>{imp.file}</b> · พบ {imp.rows.length} วัน{imp.holidays.length ? <> · ข้ามวันหยุด {imp.holidays.map((d) => formatThaiDate(d)).join(", ")}</> : null}</p>
+              {imp.warnings.map((w, i) => <p key={i} className="text-sm text-amber-700">⚠ {w}</p>)}
+              <div className="flex flex-wrap items-end gap-2">
+                <Field label="นำเข้าตั้งแต่วันที่"><Input type="date" value={imp.from} onChange={(e) => setImp({ ...imp, from: e.target.value })} /></Field>
+                <Field label="ถึงวันที่ (ช่วงของงวดนี้)"><Input type="date" value={imp.to} onChange={(e) => setImp({ ...imp, to: e.target.value })} /></Field>
+                <Button onClick={doImport} disabled={!impPicked.length}>นำเข้า {impPicked.length} วัน</Button>
+                <Button variant="ghost" onClick={() => setImp(null)}>ยกเลิก</Button>
+              </div>
+              <p className="text-xs text-muted-foreground">ตรวจและแก้เมนูได้ก่อนนำเข้า · เมนู 1 รายการต่อ 1 บรรทัด · เอาเครื่องหมายถูกออกเพื่อข้ามวันนั้น</p>
+              <div className="space-y-2">
+                {imp.rows.filter(impInRange).map((r) => (
+                  <div key={r.date} className={`grid gap-2 rounded-md border p-2 sm:grid-cols-[auto_9rem_1fr] ${r.skip ? "opacity-50" : ""}`}>
+                    <input type="checkbox" aria-label="นำเข้าวันนี้" checked={!r.skip} onChange={(e) => setImpRow(r.date, { skip: !e.target.checked })} />
+                    <span className="text-sm font-medium">{formatThaiDate(r.date)}</span>
+                    <Textarea rows={Math.max(2, impMenu(r).split("\n").length)} value={impMenu(r)} onChange={(e) => setImpRow(r.date, { edited: e.target.value })} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card id="lunch-rows" className="doc-skip">
         <CardHeader><CardTitle className="text-base">3) รายการอาหารรายวัน ({job.rows.length} วัน)</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-end gap-2">
@@ -1115,10 +1171,9 @@ function LunchEditor({
           {lunchTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
         </select>
         <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
-        <ScrollNav previewRef={boxRef} />
       </div>
 
-      <div ref={boxRef} className="doc-zoom doc-scroll rounded-xl bg-muted/50 p-3">
+      <div ref={boxRef} className="doc-zoom overflow-x-hidden rounded-xl bg-muted/50 p-3">
         <div ref={fitRef} className="doc-print-area doc-sheet">
           {lunchTitles.map((_, i) => (
             <div key={i} data-doc={i} style={{ zoom: scale }}>
@@ -1217,7 +1272,7 @@ function UtilityEditor({
         <Badge variant="outline">{entry.ref}</Badge>
         <Badge>ค่าสาธารณูปโภค</Badge>
         <span className="font-semibold">{entry.description}</span>
-        <span className={`ml-auto text-lg font-bold tabular-nums ${isOverEgp(entry.amount) ? "text-red-600" : ""}`}>{formatMoney(entry.amount)} บาท<EgpBadge amount={entry.amount} /></span>
+        <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
       </div>
 
       <Card className="doc-skip">
@@ -1381,11 +1436,10 @@ function UtilityEditor({
           {utilityTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
         </select>
         <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
-        <ScrollNav previewRef={boxRef} />
       </div>
 
 
-      <div ref={boxRef} className="doc-zoom doc-scroll rounded-xl bg-muted/50 p-3">
+      <div ref={boxRef} className="doc-zoom overflow-x-hidden rounded-xl bg-muted/50 p-3">
         <div ref={fitRef} className="doc-print-area doc-sheet">
           {utilityTitles.map((_, i) => (
             <div key={i} data-doc={i} style={{ zoom: scale(i === 1 ? 297 : 210) }}>
