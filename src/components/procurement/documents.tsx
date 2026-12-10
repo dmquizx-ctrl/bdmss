@@ -222,14 +222,14 @@ function Memo({
 }
 
 /** บล็อกลายเซ็น: "ลงชื่อ ........ [label]" แล้วชื่ออยู่กึ่งกลางเส้นประพอดี · ตำแหน่ง/วันที่จัดกึ่งกลางเทียบกับบรรทัดที่ยาวที่สุด · ชิดขวาของหน้า */
-function Sign({ label, p, date, aligned }: { label: string; p: Person; date?: string; aligned?: boolean }) {
+function Sign({ label, p, date, aligned, labelWidth, tight }: { label: string; p: Person; date?: string; aligned?: boolean; labelWidth?: string; tight?: boolean }) {
   // aligned: คอลัมน์คงที่ (เส้นประ 50 มม. + ป้ายตำแหน่ง 28 มม.) ชิดขวา ให้เจ้าหน้าที่ · หัวหน้า · ผู้อำนวยการ ตรงกัน โดยชื่อยังเยื้องไปทางขวาตามแบบหนังสือราชการ (ป้ายยาวล้ำเข้าขอบขวาได้เล็กน้อย)
   const labelCol = aligned || !!label;
   const cols: CSSProperties = aligned
-    ? { gridTemplateColumns: "auto minmax(50mm,max-content) 28mm" }
+    ? { gridTemplateColumns: `auto minmax(50mm,max-content) ${labelWidth ?? "28mm"}` }
     : { gridTemplateColumns: `auto minmax(var(--sig-fill,40mm),max-content)${label ? " auto" : ""}` };
   return (
-    <div className="doc-sign" style={aligned ? { marginRight: "-4mm" } : undefined}>
+    <div className={tight ? "doc-sign tight" : "doc-sign"} style={aligned ? { marginRight: "-4mm" } : undefined}>
       <div className="doc-sig-grid" style={cols}>
         <span>ลงชื่อ</span>
         <span className="doc-sig-fill" />
@@ -730,6 +730,336 @@ export function renderUtilityDocument(index: number, u: UtilData) {
   return <UtilApproval u={u} />;
 }
 
+/* ---------- ชุดเอกสารเบิกจ่ายเงินอุดหนุนอาหารกลางวัน (จ้างเหมาทำอาหารกลางวัน) ---------- */
+export type LunchRow = { date: string; menu: string };
+export type LunchData = {
+  ref: string;
+  docDate: string;
+  contractNo: string;
+  contractDate: string;
+  /** วงเงินตามสัญญาจ้างทั้งสัญญา (ใช้ในใบตรวจรับการจัดจ้าง) */
+  contractTotal: number;
+  periodNo: string;
+  contractor: { name: string; address: string; taxId: string };
+  students: number;
+  rate: number;
+  /** อัตราหักภาษี ณ ที่จ่าย (%) */
+  whtRate: number;
+  rows: LunchRow[];
+  /** คณะกรรมการตรวจรับ: [0] = ประธาน */
+  committee: Person[];
+  projectNo: string;
+  contractCtrlNo: string;
+  inspectCtrlNo: string;
+  schoolTaxId: string;
+  officer: Person;
+  head: Person;
+  director: Person;
+  payer: Person;
+  school: DocData["school"];
+};
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+export const lunchDayAmount = (l: Pick<LunchData, "students" | "rate">) => r2(l.students * l.rate);
+export const lunchTotal = (l: LunchData) => r2(l.rows.length * lunchDayAmount(l));
+/** ภาษีหัก ณ ที่จ่าย = ยอดรวม × อัตรา% ปัดเป็นสตางค์ (ไม่ตัดทิ้ง) */
+export const lunchTax = (l: LunchData) => Math.round(lunchTotal(l) * l.whtRate) / 100;
+export const lunchNet = (l: LunchData) => r2(lunchTotal(l) - lunchTax(l));
+
+const lunchSorted = (l: LunchData) => l.rows.filter((r) => r.date).slice().sort((a, b) => a.date.localeCompare(b.date));
+/** "1 เดือน ตุลาคม พ.ศ. 2569" */
+const longDate = (iso: string) => { const d = dateParts(iso); return d.day ? `${d.day} เดือน ${d.month} พ.ศ. ${d.year}` : ".........................."; };
+const shortDate = (iso: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? ""); return m ? `${Number(m[3])}/${Number(m[2])}/${String((Number(m[1]) + 543) % 100).padStart(2, "0")}` : ""; };
+const lunchMonth = (l: LunchData) => { const last = lunchSorted(l).at(-1)?.date || l.docDate; const d = dateParts(last); return `${d.month} ${d.year}`.trim(); };
+const lunchPeriod = (l: LunchData) => { const r = lunchSorted(l); return `ระหว่างวันที่ ${longDate(r[0]?.date ?? "")} ถึงวันที่ ${longDate(r.at(-1)?.date ?? "")}`; };
+/** แยกเมนูทีละบรรทัด + ตัดเลขนำหน้าเดิมทิ้ง แล้วเรียงเลขใหม่ให้เอง (กัน "3 .เงาะ") */
+const menuLines = (m: string) => m.split("\n").map((t) => t.replace(/^\s*\d+\s*[.)]?\s*/, "").trim()).filter(Boolean);
+const intOrMoney = (n: number) => (Number.isInteger(n) ? n.toLocaleString("th-TH") : formatMoney(n));
+
+function LunchMemo({ l }: { l: LunchData }) {
+  const total = lunchTotal(l), tax = lunchTax(l), net = lunchNet(l);
+  return (
+    <Memo school={schoolLine(l.school)} no={l.ref} date={l.docDate} subject="ขออนุมัติเบิกจ่าย (เงินอุดหนุนอาหารกลางวัน)" to={`ผู้อำนวยการ${l.school.name}`}>
+      <p className="indent">
+        ตามที่{l.school.name} ได้จ้างเหมาจัดทำอาหารกลางวัน จำนวน {l.rows.length} วัน ประจำเดือน {lunchMonth(l)} จากผู้รับจ้าง {dots(l.contractor.name, "...................")}
+        {" "}เป็นจำนวนเงิน {formatMoney(total)} บาท ({thaiBahtText(total)}) ตามสัญญาจ้าง เลขที่ {dots(l.contractNo)} ลงวันที่ {longDate(l.contractDate)}
+        {" "}จากเงินงบประมาณประเภท (เงินอุดหนุนอาหารกลางวัน) นั้น
+      </p>
+      <p className="indent">
+        บัดนี้ ผู้รับจ้างได้ส่งมอบงานพัสดุถูกต้องครบถ้วนแล้ว ตามพระราชบัญญัติการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 มาตรา 56 วรรคหนึ่ง (2) (ข)
+        {" "}และระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 ข้อ 22 ข้อ 79 ข้อ 25 (5) และกฎกระทรวงกำหนดวงเงินการจัดซื้อจัดจ้างพัสดุ
+        {" "}เห็นควรเบิกจ่ายให้แก่ผู้รับจ้าง ตามสัญญาจ้าง โดยมีรายละเอียดดังนี้
+      </p>
+      <div className="lunch-amt">
+        <span>จำนวนเงินขอเบิก</span><span>{formatMoney(total)}</span><span>บาท</span>
+        <span>ภาษีมูลค่าเพิ่ม</span><span>-</span><span>บาท</span>
+        <span>มูลค่าสินค้า</span><span>-</span><span>บาท</span>
+        <span>หัก ภาษี ณ ที่จ่าย</span><span>{formatMoney(tax)}</span><span>บาท</span>
+        <span>ค่าปรับ (ถ้ามี)</span><span>-</span><span>บาท</span>
+        <b>คงเหลือจ่ายจริง</b><b>{formatMoney(net)}</b><b>บาท</b>
+      </div>
+      <p className="indent">
+        จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติจ่ายเงิน (เงินอุดหนุนอาหารกลางวัน) แก่ผู้รับจ้างจำนวน {formatMoney(net)} บาท ({thaiBahtText(net)})
+      </p>
+      <Sign tight aligned labelWidth="34mm" label="เจ้าหน้าที่พัสดุ" p={{ name: l.officer.name, pos: "" }} date={l.docDate} />
+      <Sign tight aligned labelWidth="34mm" label="หัวหน้าเจ้าหน้าที่พัสดุ" p={{ name: l.head.name, pos: "" }} date={l.docDate} />
+      <Approve title="ความเห็นของผู้บริหาร">
+        <div className="lunch-dots" /><div className="lunch-dots" />
+        <Sign tight aligned labelWidth="34mm" label="" p={l.director} date={l.docDate} />
+      </Approve>
+    </Memo>
+  );
+}
+
+function LunchDelivery({ l }: { l: LunchData }) {
+  const total = lunchTotal(l);
+  return (
+    <Page>
+      <h1 className="center">ใบส่งมอบงาน</h1>
+      <p className="center">(กรณีงานจ้างเหมาทั่วไป)</p>
+      <p className="right">เขียนที่ {l.school.name}</p>
+      <p className="right">วันที่ {longDate(l.docDate)}</p>
+      <p><b>เรื่อง</b> ส่งมอบงานจ้าง</p>
+      <p><b>เรียน</b> ผู้อำนวยการ{l.school.name}</p>
+      <p className="indent">
+        ตามที่ {l.school.name} ได้จัดจ้างให้ข้าพเจ้า {dots(l.contractor.name, "...................")} อยู่ที่ {dots(l.contractor.address, "...................")}
+        {" "}จ้างเหมาทำอาหารกลางวัน ตามสัญญาจ้าง เลขที่ {dots(l.contractNo)} ลงวันที่ {longDate(l.contractDate)} ให้นักเรียนจำนวน {l.students} คน รับประทาน
+        {" "}{lunchPeriod(l)} รวม {l.rows.length} วัน เป็นเงิน {formatMoney(total)} บาท ({thaiBahtText(total)})
+      </p>
+      <p className="indent">
+        บัดนี้ ข้าพเจ้าได้ปฏิบัติงานจ้างดังกล่าวเสร็จเรียบร้อยแล้ว จึงขอส่งมอบงานจ้าง เพื่อตรวจรับ และขอเบิกเงิน เป็นเงิน {formatMoney(total)} บาท ({thaiBahtText(total)}) ต่อไป
+      </p>
+      <p className="center" style={{ marginTop: "8mm" }}>ขอแสดงความนับถือ</p>
+      <Sign label="" p={{ name: l.contractor.name, pos: "" }} />
+    </Page>
+  );
+}
+
+function LunchInspection({ l }: { l: LunchData }) {
+  const total = lunchTotal(l);
+  const day = lunchDayAmount(l);
+  const rows = lunchSorted(l);
+  return (
+    <Page tight>
+      <h1 className="center">ใบตรวจรับพัสดุ</h1>
+      <p className="right">เขียนที่ {l.school.name}</p>
+      <p className="right">วันที่ {longDate(l.docDate)}</p>
+      <p className="indent">
+        ตามที่ {l.school.name} สังกัดสำนักงานเขตพื้นที่การศึกษาประถมศึกษาลำพูน เขต 2 ได้ตกลงจ้าง {dots(l.contractor.name, "...................")} จัดทำอาหารกลางวันให้นักเรียนรับประทาน
+        {" "}ตามสัญญาจ้าง เลขที่ {dots(l.contractNo)} ลงวันที่ {longDate(l.contractDate)} ประจำเดือน {lunchMonth(l)}
+      </p>
+      <p className="indent">บัดนี้ ผู้รับจ้างได้ส่งมอบวัสดุทุกวันตามข้อตกลง และคณะกรรมการตรวจรับพัสดุได้ตรวจรับไว้ถูกต้องตามสัญญาจ้างแล้ว ดังนี้</p>
+      <table className={`doc-table lunch-tbl${rows.length > 10 ? " small" : ""}`}>
+        <colgroup>
+          <col style={{ width: "8mm" }} /><col style={{ width: "17mm" }} /><col /><col style={{ width: "22mm" }} /><col style={{ width: "14mm" }} /><col style={{ width: "20mm" }} /><col style={{ width: "22mm" }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>ที่</th><th>วัน/เดือน/ปี</th><th>รายการอาหาร</th><th>จำนวนเงิน (บาท)</th><th>จำนวน นร. (คน)</th><th>ผู้ส่งมอบ</th><th>ผู้ตรวจรับ</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <td className="center">{i + 1}</td>
+              <td className="center">{shortDate(r.date)}</td>
+              <td>{menuLines(r.menu).map((m, k) => <div key={k}>{k + 1}. {m}</div>)}</td>
+              <td className="right">{intOrMoney(day)}</td>
+              <td className="center">{l.students}</td>
+              <td><div className="lunch-sg"><i /></div></td>
+              <td>{[1, 2, 3].map((k) => <div key={k} className="lunch-sg">{k}<i /></div>)}</td>
+            </tr>
+          ))}
+          <tr className="doc-total">
+            <td colSpan={3} className="right"><b>รวม {rows.length} วัน</b></td>
+            <td className="right"><b>{intOrMoney(total)}</b></td>
+            <td colSpan={3} />
+          </tr>
+        </tbody>
+      </table>
+      <p className="doc-note"><b>หมายเหตุ</b> ทั้งนี้รายการอาหารแต่ละวันอาจมีการยืดหยุ่นได้ ในกรณีวัตถุดิบในการปรุงอาหารผู้รับจ้างเหมาไม่สามารถจัดหาซื้อในตลาดท้องถิ่นได้</p>
+    </Page>
+  );
+}
+
+function LunchPropose({ l }: { l: LunchData }) {
+  const total = lunchTotal(l);
+  return (
+    <Page>
+      <p><b>เรียน</b> ผู้อำนวยการ{l.school.name}</p>
+      <p className="indent">
+        เพื่อโปรดทราบผลการตรวจรับพัสดุ และขออนุมัติจ่ายเงินให้ผู้รับจ้าง งวดที่ {dots(l.periodNo, "....")} ประจำเดือน {lunchMonth(l)} {lunchPeriod(l)}
+        {" "}รวมเป็นเงิน {formatMoney(total)} บาท ({thaiBahtText(total)})
+      </p>
+      <Sign aligned labelWidth="34mm" label="เจ้าหน้าที่พัสดุ" p={{ name: l.officer.name, pos: "" }} date={l.docDate} />
+      <Sign aligned labelWidth="34mm" label="หัวหน้าเจ้าหน้าที่พัสดุ" p={{ name: l.head.name, pos: "" }} date={l.docDate} />
+      <Approve title="ความเห็นของผู้บริหารสถานศึกษา">
+        <Opt>ทราบผลการตรวจรับพัสดุ</Opt>
+        <Opt>อนุมัติ</Opt>
+        <Sign aligned labelWidth="34mm" label="" p={l.director} date={l.docDate} />
+      </Approve>
+    </Page>
+  );
+}
+
+function LunchReceipt({ l }: { l: LunchData }) {
+  const total = lunchTotal(l), tax = lunchTax(l);
+  const baht = Math.floor(total + 1e-9), satang = Math.round((total - baht) * 100);
+  const r = lunchSorted(l);
+  const d1 = dateParts(r[0]?.date ?? ""), d2 = dateParts(r.at(-1)?.date ?? "");
+  return (
+    <Page>
+      <p className="right">{l.ref}</p>
+      <h1 className="center">ใบสำคัญรับเงิน</h1>
+      <p className="right">{l.school.name}</p>
+      <p className="right">วันที่ {longDate(l.docDate)}</p>
+      <p className="indent">
+        ข้าพเจ้า {dots(l.contractor.name, "...................")} บ้านเลขที่ {dots(l.contractor.address, "...................")} ได้รับเงินจาก {l.school.name} ดังมีรายการต่อไปนี้
+      </p>
+      <table className="doc-table lunch-rc">
+        <colgroup><col style={{ width: "12mm" }} /><col /><col style={{ width: "26mm" }} /><col style={{ width: "19mm" }} /><col style={{ width: "22mm" }} /></colgroup>
+        <thead>
+          <tr><th rowSpan={2}>ที่</th><th rowSpan={2}>รายการ</th><th colSpan={2}>จำนวนเงิน</th><th rowSpan={2}>หมายเหตุ</th></tr>
+          <tr><th>บาท</th><th>สตางค์</th></tr>
+        </thead>
+        <tbody>
+          <tr className="lunch-rc-body">
+            <td className="center" style={{ verticalAlign: "top" }}>1</td>
+            <td style={{ verticalAlign: "top" }}>
+              <div>ข้าพเจ้าได้รับเงินค่าอาหารกลางวันจาก{l.school.name} ประจำเดือน {lunchMonth(l)}</div>
+              <div>โดยนักเรียน จำนวน {l.students} คน คนละ {l.rate} บาท</div>
+              <div>รวม {l.rows.length} วัน ระหว่างวันที่ {d1.day} – {d2.day} {d2.month} {d2.year}</div>
+              <div>(หัก ภาษี ณ ที่จ่าย {formatMoney(tax)} บาท)</div>
+            </td>
+            <td className="right" style={{ verticalAlign: "top" }}>{baht.toLocaleString("th-TH")}</td>
+            <td className="center" style={{ verticalAlign: "top" }}>{String(satang).padStart(2, "0")}</td>
+            <td />
+          </tr>
+          <tr className="doc-total">
+            <td colSpan={2} className="center"><b>รวม</b></td>
+            <td className="right"><b>{baht.toLocaleString("th-TH")}</b></td>
+            <td className="center"><b>{String(satang).padStart(2, "0")}</b></td>
+            <td />
+          </tr>
+        </tbody>
+      </table>
+      <p className="center" style={{ marginTop: "2mm" }}>({thaiBahtText(total)})</p>
+      <Sign aligned label="ผู้รับเงิน" p={{ name: l.contractor.name, pos: "" }} />
+      <Sign aligned label="ผู้จ่ายเงิน" p={l.payer} />
+    </Page>
+  );
+}
+
+function LunchTaxCert({ l }: { l: LunchData }) {
+  const total = lunchTotal(l), tax = lunchTax(l);
+  const last = lunchSorted(l).at(-1)?.date || l.docDate;
+  return (
+    <Page>
+      <h1 className="center">หนังสือรับรองการหักภาษี ณ ที่จ่าย</h1>
+      <p className="right">แบบ 4235</p>
+      <div className="lunch-box">
+        <p><b>ผู้มีหน้าที่หักภาษี ณ ที่จ่าย :</b></p>
+        <p>ส่วนราชการ{l.school.name} {l.school.area}</p>
+        <p>เลขประจำตัวผู้เสียภาษี {dots(l.schoolTaxId, ".....................")}</p>
+        <p>ที่อยู่ {l.school.address1} {l.school.address2}</p>
+        <p style={{ marginTop: "2mm" }}>ขอรับรองว่าได้หักเงิน ณ ที่จ่าย ตามสัญญาจ้างเลขที่ {dots(l.contractNo)} ลงวันที่ {formatThaiDate(l.contractDate)}</p>
+        <p style={{ marginTop: "4mm" }}><b>ผู้ถูกหักภาษี ณ ที่จ่าย :</b></p>
+        <p>ชื่อ {dots(l.contractor.name, "...................")}</p>
+        <p>เลขประจำตัวประชาชน / เลขประจำตัวผู้เสียภาษี {dots(l.contractor.taxId, "...................")}</p>
+        <p>ที่อยู่ {dots(l.contractor.address, "...................")}</p>
+      </div>
+      <table className="doc-table lunch-tax">
+        <colgroup><col style={{ width: "50mm" }} /><col /><col style={{ width: "28mm" }} /><col style={{ width: "28mm" }} /><col style={{ width: "22mm" }} /></colgroup>
+        <thead><tr><th>ประเภทภาษี</th><th>ประเภทเงินที่ได้จ่าย</th><th>วันเดือนปีที่จ่าย</th><th>จำนวนเงินได้</th><th>ภาษี</th></tr></thead>
+        <tbody>
+          <tr>
+            <td style={{ verticalAlign: "top" }}>
+              <p><Check />ภาษีเงินได้นิติบุคคล</p>
+              <p><Check on />ภาษีเงินได้บุคคลธรรมดา</p>
+              <p><Check />ค่าปรับ</p>
+            </td>
+            <td style={{ verticalAlign: "top" }}>ค่าจ้างเหมาทำอาหารกลางวัน</td>
+            <td className="center" style={{ verticalAlign: "top" }}>{formatThaiDate(last)}</td>
+            <td className="right" style={{ verticalAlign: "top" }}>{formatMoney(total)}</td>
+            <td className="right" style={{ verticalAlign: "top" }}>{formatMoney(tax)}</td>
+          </tr>
+          <tr className="doc-total"><td colSpan={4} className="center"><b>รวม</b></td><td className="right"><b>{formatMoney(tax)}</b></td></tr>
+        </tbody>
+      </table>
+      <p style={{ marginTop: "3mm" }}>รวมเงินภาษี (ตัวอักษร) {thaiBahtText(tax)}</p>
+      <Sign aligned label="" p={l.director} date={l.docDate} />
+    </Page>
+  );
+}
+
+function LunchEgp({ l }: { l: LunchData }) {
+  const ref = useRef<HTMLElement>(null);
+  useIsoLayoutEffect(() => { if (ref.current) applyThaiDigits(ref.current); });
+  const total = lunchTotal(l);
+  const chair = l.committee[0], members = l.committee.slice(1);
+  return (
+    <Page innerRef={ref}>
+      <h1 className="center">ใบตรวจรับการจัดจ้าง</h1>
+      <p className="right">วันที่ {formatThaiDate(l.docDate)}</p>
+      <p className="indent">
+        ตามสัญญาจ้าง เลขที่ {dots(l.contractNo)} ลงวันที่ {formatThaiDate(l.contractDate)} {l.school.name} ได้ตกลงจ้างเหมาบริการ กับ {dots(l.contractor.name, "...................")}
+        {" "}สำหรับโครงการจ้างเหมาทำอาหารกลางวันนักเรียน {l.school.name} โดยวิธีเฉพาะเจาะจง เป็นจำนวนเงินทั้งสิ้น {formatMoney(l.contractTotal)} บาท ({thaiBahtText(l.contractTotal)})
+      </p>
+      <p className="indent">คณะกรรมการตรวจรับพัสดุ ได้ตรวจรับงานงวดงานที่ {dots(l.periodNo, "....")} แล้ว ผลปรากฏดังนี้</p>
+      <div className="lunch-egp">
+        <p>๑. ผลการตรวจรับ</p>
+        <p className="sub"><Check on />ถูกต้อง</p>
+        <p className="sub2"><Check on />ครบถ้วนตามสัญญา</p>
+        <p className="sub2"><Check />ไม่ครบถ้วนตามสัญญา</p>
+        <p style={{ marginTop: "3mm" }}>๒. ค่าปรับ</p>
+        <p className="sub"><Check />มีค่าปรับ</p>
+        <p className="sub"><Check on />ไม่มีค่าปรับ</p>
+        <p style={{ marginTop: "3mm" }}>๓. การเบิกจ่ายเงิน</p>
+        <p className="sub"><Check on />เบิกจ่ายเงิน เป็นจำนวนเงินทั้งสิ้น {formatMoney(total)} บาท</p>
+      </div>
+      <Sign aligned labelWidth="30mm" label="ประธานกรรมการฯ" p={{ name: chair?.name ?? "", pos: "" }} />
+      {members.map((m, i) => <Sign key={i} aligned labelWidth="30mm" label="กรรมการ" p={{ name: m.name, pos: "" }} />)}
+      <div className="lunch-egp-note">
+        <p><b>หมายเหตุ :</b> เลขที่โครงการ {dots(l.projectNo, "...............")}</p>
+        <p className="pad">เลขคุมสัญญา {dots(l.contractCtrlNo, "...............")}</p>
+        <p className="pad">เลขคุมตรวจรับ {dots(l.inspectCtrlNo, "...............")}</p>
+      </div>
+      <div className="doc-sign-row lunch-sign">
+        <div>
+          <Opt>ทราบ</Opt>
+          <Sign label="" p={{ name: l.head.name, pos: "หัวหน้าเจ้าหน้าที่พัสดุ" }} />
+        </div>
+        <div>
+          <Opt>เห็นชอบ</Opt>
+          <Sign label="" p={l.director} date={l.docDate} />
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+export const lunchTitles = [
+  "บันทึกข้อความขออนุมัติเบิกจ่าย",
+  "ใบส่งมอบงาน",
+  "ใบตรวจรับพัสดุ (ตารางรายวัน)",
+  "เสนอผู้อำนวยการ (ทราบผลตรวจรับ/อนุมัติ)",
+  "ใบสำคัญรับเงิน",
+  "หนังสือรับรองการหักภาษี ณ ที่จ่าย",
+  "ใบตรวจรับการจัดจ้าง",
+] as const;
+
+export function renderLunchDocument(index: number, l: LunchData) {
+  switch (index) {
+    case 0: return <LunchMemo l={l} />;
+    case 1: return <LunchDelivery l={l} />;
+    case 2: return <LunchInspection l={l} />;
+    case 3: return <LunchPropose l={l} />;
+    case 4: return <LunchReceipt l={l} />;
+    case 5: return <LunchTaxCert l={l} />;
+    default: return <LunchEgp l={l} />;
+  }
+}
+
 export const documentTitles = [
   "รายงานขอซื้อ",
   "รายละเอียดแนบท้าย",
@@ -763,6 +1093,11 @@ export function renderDocument(index: number, d: DocData) {
 export const documentCss = `
 @font-face{font-family:"TH Sarabun New";src:local("TH Sarabun New"),local("THSarabunNew"),url("/__l5e/assets-v1/b23ac8e0-ae1b-4a3a-9d51-be379d210205/th-sarabun-psk.woff") format("woff");font-weight:400 500}
 @font-face{font-family:"TH Sarabun New";src:local("TH Sarabun New Bold"),local("THSarabunNew-Bold"),url("/__l5e/assets-v1/8715e2a4-7c23-4a0b-adfc-d2713fcb6606/th-sarabun-psk-bold.woff") format("woff");font-weight:600 900}
+.doc-scroll{max-height:78vh;overflow-y:scroll;overflow-x:hidden;scrollbar-width:auto;scrollbar-color:var(--primary,#16a34a) #e5e7eb}
+.doc-scroll::-webkit-scrollbar{width:16px}
+.doc-scroll::-webkit-scrollbar-track{background:#e5e7eb;border-radius:8px}
+.doc-scroll::-webkit-scrollbar-thumb{background:var(--primary,#16a34a);border-radius:8px;border:3px solid #e5e7eb;min-height:48px}
+.doc-scroll::-webkit-scrollbar-thumb:hover{filter:brightness(.9)}
 .doc-sheet{--doc-fs:16pt;font-family:"TH Sarabun New","TH SarabunPSK","Sarabun",sans-serif;font-size:var(--doc-fs);line-height:1.12;color:#000;background:#fff}
 .doc-sheet *{box-sizing:border-box}
 .doc-page{width:210mm;min-height:297mm;padding:12mm 17mm 14mm 20mm;background:#fff;margin:0 auto 12px;box-shadow:0 1px 6px rgba(0,0,0,.18);position:relative}
@@ -833,6 +1168,27 @@ export const documentCss = `
 .util-ap-page .doc-ap td{height:auto;width:50%;padding:3mm 4mm}
 .doc-ap-cell{display:flex;flex-direction:column;min-height:92mm}
 .util-ap-page .doc-ap-cell .doc-sign{margin:auto auto 2mm;--sig-fill:34mm}
+.doc-page .doc-sign.tight{margin-top:6mm!important;margin-bottom:0}
+.lunch-amt{display:grid;grid-template-columns:55mm 38mm 14mm;column-gap:3mm;margin:1mm 0 0 25mm;line-height:1.12}
+.lunch-amt>span:nth-child(3n+2),.lunch-amt>b:nth-child(3n+2){text-align:right}
+.lunch-sg{display:flex;align-items:flex-end;gap:1mm;height:6.2mm}
+.lunch-sg i{flex:1;display:block;border-bottom:1px dotted #000;height:1em}
+.lunch-dots{border-bottom:1px dotted #000;height:1.15em;margin-top:2mm}
+.lunch-sign.doc-sign-row{grid-template-columns:auto auto;justify-content:space-between;gap:4mm}
+.lunch-sign.doc-sign-row .doc-sign{--sig-fill:16mm;margin:10mm 0 2mm;width:max-content}
+.lunch-tbl{table-layout:fixed}
+.lunch-tbl th,.lunch-tbl td,.lunch-rc td,.lunch-tax td{height:auto;padding:.8mm 1.5mm;vertical-align:top}
+.lunch-tbl th{vertical-align:middle}
+.lunch-tbl td.center,.lunch-rc td.center,.lunch-tax td.center{text-align:center}
+.lunch-tbl td.right,.lunch-rc td.right,.lunch-tax td.right{text-align:right}
+.lunch-tbl tr.doc-total td,.lunch-rc tr.doc-total td,.lunch-tax tr.doc-total td{height:8mm;vertical-align:middle;background:#f0f0f0}
+.lunch-rc{table-layout:fixed}.lunch-rc .lunch-rc-body td{height:62mm}
+.lunch-tax{table-layout:fixed}
+.lunch-box{border:1px solid #000;padding:3mm 5mm;margin:3mm 0 4mm;line-height:1.3}
+.lunch-egp{margin:2mm 0 4mm;padding-left:16mm}
+.lunch-egp .sub{padding-left:10mm}.lunch-egp .sub2{padding-left:20mm}
+.lunch-egp-note{margin-top:6mm}.lunch-egp-note .pad{padding-left:19mm}
+.lunch-sign .doc-opt{padding-left:6mm;text-align:left}.lunch-sign .doc-opt .doc-check{left:0}
 @page land{size:A4 landscape;margin:0}
 @media print{
  @page{size:A4 portrait;margin:0}
