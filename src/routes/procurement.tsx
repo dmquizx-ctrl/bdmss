@@ -40,7 +40,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { getLedgerExport } from "@/lib/ledger.functions";
 import { analyzeLedgerRows, mapLedgerRows, parseCsv, type LedgerEntry } from "@/lib/ledger";
 import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
-import { useVendorDirectory, VendorSyncBar } from "@/components/procurement/vendor-directory";
+import { useVendorDirectory, VendorPicker, VendorSyncBar } from "@/components/procurement/vendor-directory";
 import { normVendorName } from "@/lib/vendors";
 import { addRice, parseLunchTable } from "@/lib/lunch-import";
 import {
@@ -707,7 +707,9 @@ function Editor({
   }, [jobs]);
   const vendors = useMemo(() => {
     const m = new Map<string, Vendor>(localVendors);
-    vendorDir.list.forEach((v) => m.set(v.name, { ...emptyVendor, ...v }));
+    vendorDir.list.forEach((v) =>
+      m.set(v.name, { ...emptyVendor, name: v.name, address1: v.address1, address2: v.address2, phone: v.phone, taxId: v.taxId, repName: v.repName, repPos: v.repPos }),
+    );
     return m;
   }, [localVendors, vendorDir.list]);
   const localOnlyVendors = useMemo(() => {
@@ -727,6 +729,11 @@ function Editor({
   const setItem = (i: number, patch: Partial<DocItem>) =>
     update({ items: job.items.map((it, idx) => (idx === i ? { ...it, ...patch } : it)) });
   const setVendor = (patch: Partial<Vendor>) => update({ vendor: { ...job.vendor, ...patch } });
+  // เลือกผู้ขายจากรายชื่อ: เติมข้อมูลร้านทั้งหมด แต่คงเลขใบเสนอราคา/วันที่/ใบส่งของของเอกสารนี้ไว้
+  const pickVendor = (name: string) => {
+    const known = vendors.get(name);
+    if (known) setVendor({ ...known, quoteNo: job.vendor.quoteNo, quoteDate: job.vendor.quoteDate, deliveryNoteNo: job.vendor.deliveryNoteNo });
+  };
 
   const data: DocData = {
     ref: entry.ref,
@@ -775,10 +782,11 @@ function Editor({
         <Card>
           <CardHeader><CardTitle className="text-base">2) ผู้ขาย</CardTitle></CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2">
+            <VendorPicker list={vendorDir.list} status={vendorDir.status} selectedName={job.vendor.name} onPick={pickVendor} />
             <Field label="ชื่อผู้ขาย/ร้านค้า" className="sm:col-span-2">
               <Input list="vendor-list" value={job.vendor.name} onChange={(e) => {
-                const known = vendors.get(e.target.value);
-                setVendor(known ? { ...known, quoteNo: job.vendor.quoteNo, quoteDate: job.vendor.quoteDate, deliveryNoteNo: job.vendor.deliveryNoteNo } : { name: e.target.value });
+                if (vendors.get(e.target.value)) pickVendor(e.target.value);
+                else setVendor({ name: e.target.value });
               }} />
               <datalist id="vendor-list">{Array.from(vendors.keys()).map((n) => <option key={n} value={n} />)}</datalist>
             </Field>
