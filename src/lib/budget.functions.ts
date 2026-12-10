@@ -132,3 +132,46 @@ export const getUtilityBudget = createServerFn({ method: "POST" })
     const found = findUtilityProject(body.data);
     return found ? { ...found, keys } : { amount: null, source: "", keys, monthly: [] };
   });
+
+type Row = Record<string, unknown>;
+export type BudgetOverview = {
+  projects: Row[];
+  monthlyPlans: Row[];
+  /** ชื่อกลุ่มข้อมูลระดับบนทั้งหมดที่ระบบงบประมาณส่งมา พร้อมจำนวนแถว (ไว้ตรวจโครงสร้าง) */
+  sections: { key: string; count: number | null }[];
+  fiscalYearUsed: number;
+};
+
+/** ภาพรวมโครงการ/กิจกรรมและยอดใช้จริงรายเดือนจากระบบงบประมาณ (อ่านอย่างเดียว ฝั่งเซิร์ฟเวอร์เท่านั้น) */
+export const getBudgetOverview = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { fiscalYear: number }) => input)
+  .handler(async ({ data }): Promise<BudgetOverview> => {
+    const apiKey = process.env["BUDGET_EXPORT_API_KEY"]?.trim();
+    if (!apiKey) throw new Error("ยังไม่ได้ตั้งค่า Secret ชื่อ BUDGET_EXPORT_API_KEY");
+    let lastError = "";
+    for (const [n, fy] of [data.fiscalYear, data.fiscalYear, data.fiscalYear - 543].entries()) {
+      try {
+        const url = new URL(BUDGET_URL);
+        url.searchParams.set("fiscal_year", String(fy));
+        const res = await fetch(url, { headers: { "x-api-key": apiKey } });
+        if (res.ok) {
+          const body = (await res.json()) as { data?: Record<string, unknown> };
+          const d = body.data ?? {};
+          const rows = (k: string) => (Array.isArray(d[k]) ? (d[k] as Row[]) : []);
+          return {
+            projects: rows("projects"),
+            monthlyPlans: rows("monthly_plans"),
+            sections: Object.entries(d).map(([key, v]) => ({ key, count: Array.isArray(v) ? v.length : null })),
+            fiscalYearUsed: fy,
+          };
+        }
+        lastError = `ระบบงบประมาณตอบกลับ ${res.status}`;
+        if (res.status === 401 || res.status === 403) break;
+      } catch (e) {
+        lastError = e instanceof Error ? e.message : String(e);
+      }
+      if (n === 0) await new Promise((ok) => setTimeout(ok, 800));
+    }
+    throw new Error(lastError || "เชื่อมต่อระบบงบประมาณไม่ได้");
+  });
