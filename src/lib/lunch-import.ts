@@ -94,6 +94,7 @@ export function parseLunchTable(table: unknown[][]): LunchImportResult {
 
   const byDate = new Map<string, string>();
   let ignored = 0;
+  let empty = 0;
   for (let i = headerIdx + 1; i < table.length; i++) {
     const r = table[i];
     if (!r || r.every((c) => text(c) === "" && !(c instanceof Date))) continue;
@@ -102,10 +103,11 @@ export function parseLunchTable(table: unknown[][]): LunchImportResult {
     const holiday = (holidayCol >= 0 && text(r[holidayCol]) !== "") || r.some((c) => /หยุด/.test(text(c)) && c !== r[holidayCol]);
     if (holiday) { holidays.push(date); continue; }
     const lines = menuCols.map((c) => text(r[c])).filter(Boolean);
-    if (!lines.length) { warnings.push(`วันที่ ${date} ไม่มีเมนู — ข้ามแถวนี้`); continue; }
+    if (!lines.length) { empty++; continue; }
     if (byDate.has(date)) { warnings.push(`วันที่ ${date} ซ้ำ — ใช้แถวแรก`); continue; }
     byDate.set(date, lines.join("\n"));
   }
+  if (empty) warnings.push(`ยังไม่ได้กรอกเมนู ${empty} วัน — ข้ามไป`);
   if (ignored) warnings.push(`ข้าม ${ignored} แถวที่อ่านวันที่ไม่ได้`);
   const rows = [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, menu]) => ({ date, menu }));
   holidays.sort();
