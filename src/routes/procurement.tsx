@@ -315,7 +315,13 @@ function ProcurementPage() {
       });
     return () => { alive = false; };
   }, [ledger.status, ledger.entries]);
-  const kindOf = (e: LedgerEntry): JobKind => kinds[e.ref] ?? budgetKinds[e.ref] ?? kindsByDesc[descKey(e)] ?? guessJobKind(`${e.typeText} ${e.description}`);
+  const kindOf = (e: LedgerEntry): JobKind => {
+    if (kinds[e.ref]) return kinds[e.ref];
+    const guess = guessJobKind(`${e.typeText} ${e.description}`);
+    // ชื่อรายการมี "อาหารกลางวัน" -> ใช้ชุดเอกสารอาหารกลางวัน แม้ระบบงบประมาณจะส่งมาเป็น "จัดจ้าง" (เลือกประเภทเองในรายการได้เสมอ)
+    if (guess === "lunch") return kindsByDesc[descKey(e)] ?? "lunch";
+    return budgetKinds[e.ref] ?? kindsByDesc[descKey(e)] ?? guess;
+  };
   const chooseKind = (e: LedgerEntry, kind: JobKind) => {
     setKinds((all) => ({ ...all, [e.ref]: kind }));
     // เลือกประเภทจริง (ไม่ใช่ "ยังไม่จัดประเภท") -> จำไว้ใช้กับรายการชื่อเดียวกันทั้งหมด
