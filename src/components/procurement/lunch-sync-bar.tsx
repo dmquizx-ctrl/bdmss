@@ -94,14 +94,14 @@ export function LunchSyncBar<T>({ syncKey, job, hasLocal, apply }: { syncKey: st
         : state === "saved" ? (
           <>
             <span>✓ ข้อมูลตรงกับส่วนกลางแล้ว</span>
-            <Button size="sm" variant="outline" onClick={() => void sync()}>ตรวจ/บันทึกอีกครั้ง</Button>
+            <Button size="sm" onClick={() => void sync()}>ตรวจ/บันทึกอีกครั้ง</Button>
           </>
         )
         : state === "conflict" ? (
           <>
             <span>ข้อมูลในเครื่องนี้ไม่ตรงกับส่วนกลาง (อาจมีเครื่องอื่นแก้ไว้) เลือกว่าจะใช้ชุดไหน</span>
-            <Button size="sm" variant="outline" onClick={() => void sync(true)}>ใช้ข้อมูลส่วนกลาง</Button>
-            <Button size="sm" variant="outline" onClick={() => { if (window.confirm("เขียนทับข้อมูลส่วนกลางด้วยข้อมูลในเครื่องนี้?")) void (async () => {
+            <Button size="sm" onClick={() => void sync(true)}>ใช้ข้อมูลส่วนกลาง</Button>
+            <Button size="sm" onClick={() => { if (window.confirm("เขียนทับข้อมูลส่วนกลางด้วยข้อมูลในเครื่องนี้?")) void (async () => {
               try {
                 const row = await loadLunchJob({ data: { key: syncKey } });
                 await push(row?.version ?? null);
@@ -111,7 +111,7 @@ export function LunchSyncBar<T>({ syncKey, job, hasLocal, apply }: { syncKey: st
         ) : (
           <>
             <span>ยังบันทึกขึ้นส่วนกลางไม่ได้ (ข้อมูลยังอยู่ในเครื่องนี้): {error}</span>
-            <Button size="sm" variant="outline" onClick={() => void sync()}>ลองใหม่</Button>
+            <Button size="sm" onClick={() => void sync()}>ลองใหม่</Button>
           </>
         )}
     </div>
