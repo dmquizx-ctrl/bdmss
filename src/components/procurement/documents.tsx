@@ -141,6 +141,9 @@ export function printDocs(root: HTMLElement, idx: number | null = null) {
     const w = frame.contentWindow;
     if (!w) return;
     try { await w.document.fonts.ready; } catch { /* ignore */ }
+    // รอรูป (เช่น ภาพอาหาร) โหลดครบก่อนพิมพ์ — รอสูงสุด 15 วินาที
+    const imgs = Array.from(w.document.images).filter((im) => !im.complete);
+    if (imgs.length) await Promise.race([Promise.all(imgs.map((im) => new Promise((ok) => { im.onload = im.onerror = ok; }))), new Promise((ok) => setTimeout(ok, 15000))]);
     const area = w.document.querySelector<HTMLElement>(".doc-print-area");
     if (area) fitDocPages(area);
     w.focus();
@@ -739,7 +742,7 @@ export function renderUtilityDocument(index: number, u: UtilData) {
 }
 
 /* ---------- ชุดเอกสารเบิกจ่ายเงินอุดหนุนอาหารกลางวัน (จ้างเหมาทำอาหารกลางวัน) ---------- */
-export type LunchRow = { date: string; menu: string };
+export type LunchRow = { date: string; menu: string; /** ที่อยู่รูปอาหารของวันนั้น (ถ้ามี) */ photo?: string | undefined };
 export type LunchData = {
   ref: string;
   docDate: string;
@@ -887,6 +890,39 @@ function LunchInspection({ l }: { l: LunchData }) {
       </table>
       <p className="doc-note"><b>หมายเหตุ</b> ทั้งนี้รายการอาหารแต่ละวันอาจมีการยืดหยุ่นได้ ในกรณีวัตถุดิบในการปรุงอาหารผู้รับจ้างเหมาไม่สามารถจัดหาซื้อในตลาดท้องถิ่นได้</p>
     </Page>
+  );
+}
+
+const PHOTOS_PER_PAGE = 6;
+/** ภาพประกอบการตรวจรับ: ตารางเดิม ตัดคอลัมน์จำนวนเงิน/นร./ลายเซ็น แล้วใส่ภาพอาหารรายวัน (หน้าละ 6 วัน) */
+function LunchPhotos({ l }: { l: LunchData }) {
+  const rows = lunchSorted(l);
+  const pages: (typeof rows)[] = [];
+  for (let i = 0; i < rows.length; i += PHOTOS_PER_PAGE) pages.push(rows.slice(i, i + PHOTOS_PER_PAGE));
+  if (!pages.length) pages.push([]);
+  return (
+    <>
+      {pages.map((chunk, p) => (
+        <Page tight key={p}>
+          <h1 className="center">ภาพประกอบการตรวจรับพัสดุ (อาหารกลางวัน)</h1>
+          <p className="center">ประจำเดือน {lunchMonth(l)} · {l.school.name}{pages.length > 1 ? ` · แผ่นที่ ${p + 1}/${pages.length}` : ""}</p>
+          <table className="doc-table lunch-tbl" style={{ marginTop: "3mm" }}>
+            <colgroup><col style={{ width: "9mm" }} /><col style={{ width: "17mm" }} /><col /><col style={{ width: "58mm" }} /></colgroup>
+            <thead><tr><th>ที่</th><th>วัน/เดือน/ปี</th><th>รายการอาหาร</th><th>ภาพอาหารกลางวัน</th></tr></thead>
+            <tbody>
+              {chunk.map((r, i) => (
+                <tr key={i}>
+                  <td className="center">{p * PHOTOS_PER_PAGE + i + 1}</td>
+                  <td className="center">{shortDate(r.date)}</td>
+                  <td>{menuLines(r.menu).map((m, k) => <div key={k}>{k + 1}. {m}</div>)}</td>
+                  <td><div className="lunch-ph">{r.photo ? <img src={r.photo} alt="" /> : null}</div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Page>
+      ))}
+    </>
   );
 }
 
@@ -1049,6 +1085,7 @@ export const lunchTitles = [
   "บันทึกข้อความขออนุมัติเบิกจ่าย",
   "ใบส่งมอบงาน",
   "ใบตรวจรับพัสดุ (ตารางรายวัน)",
+  "ภาพประกอบการตรวจรับ (ภาพอาหารรายวัน)",
   "เสนอผู้อำนวยการ (ทราบผลตรวจรับ/อนุมัติ)",
   "ใบสำคัญรับเงิน",
   "หนังสือรับรองการหักภาษี ณ ที่จ่าย",
@@ -1060,9 +1097,10 @@ export function renderLunchDocument(index: number, l: LunchData) {
     case 0: return <LunchMemo l={l} />;
     case 1: return <LunchDelivery l={l} />;
     case 2: return <LunchInspection l={l} />;
-    case 3: return <LunchPropose l={l} />;
-    case 4: return <LunchReceipt l={l} />;
-    case 5: return <LunchTaxCert l={l} />;
+    case 3: return <LunchPhotos l={l} />;
+    case 4: return <LunchPropose l={l} />;
+    case 5: return <LunchReceipt l={l} />;
+    case 6: return <LunchTaxCert l={l} />;
     default: return <LunchEgp l={l} />;
   }
 }
@@ -1173,6 +1211,7 @@ export const documentCss = `
 .doc-page .doc-sign.tight{margin-top:6mm!important;margin-bottom:0}
 .lunch-amt{display:grid;grid-template-columns:55mm 38mm 14mm;column-gap:3mm;margin:1mm 0 0 25mm;line-height:1.12}
 .lunch-amt>span:nth-child(3n+2),.lunch-amt>b:nth-child(3n+2){text-align:right}
+.lunch-ph{width:54mm;height:34mm;border:1px solid #000;background:#fafafa;overflow:hidden}.lunch-ph img{display:block;width:100%;height:100%;object-fit:cover}
 .lunch-sg{display:flex;align-items:flex-end;gap:1mm;height:6.2mm}
 .lunch-sg i{flex:1;display:block;border-bottom:1px dotted #000;height:1em}
 .lunch-dots{border-bottom:1px dotted #000;height:1.15em;margin-top:2mm}
