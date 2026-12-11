@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowLeft, FileUp, Printer, RefreshCw, Plus, Trash2, Wand2 } from "lucide-react";
+import { ArrowLeft, FileUp, ImagePlus, Printer, RefreshCw, Plus, Trash2, Wand2 } from "lucide-react";
 
 import { AppShell } from "@/components/inventory/app-shell";
 import {
@@ -28,6 +28,7 @@ import {
   lunchDayAmount,
 } from "@/components/procurement/documents";
 import { BudgetFill } from "@/components/procurement/budget-fill";
+import { removeLunchPhoto, uploadLunchPhoto } from "@/lib/lunch-photos";
 import { LunchSyncBar } from "@/components/procurement/lunch-sync-bar";
 import { getBudgetKinds, getUtilityBudget, type UtilityBudget } from "@/lib/budget.functions";
 import { budgetKindFor, fiscalMonthName, fiscalMonthOf, sumActual, matchTravelRequest, type BudgetRequest } from "@/lib/budget-items";
@@ -986,6 +987,40 @@ function weekdaysBetween(from: string, to: string): string[] {
   return out;
 }
 
+/** ช่องรูปอาหารของแต่ละวัน: ถ่าย/เลือกรูป → ย่ออัตโนมัติ → อัปโหลด · แสดงรูปย่อ · ลบได้ */
+function LunchPhotoCell({ row, onChange }: { row: LunchRow; onChange: (photo: string | undefined) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true); setErr("");
+    try {
+      const url = await uploadLunchPhoto(row.date, file);
+      if (row.photo) void removeLunchPhoto(row.photo);
+      onChange(url);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-1">
+      {row.photo ? (
+        <div className="relative">
+          <img src={row.photo} alt="ภาพอาหาร" className="h-20 w-full rounded border object-cover" />
+          <button type="button" className="absolute right-1 top-1 rounded bg-background/90 p-1 shadow" aria-label="ลบรูป" onClick={() => { void removeLunchPhoto(row.photo!); onChange(undefined); }}><Trash2 className="size-3.5" /></button>
+        </div>
+      ) : null}
+      <label className="flex cursor-pointer items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-xs hover:bg-muted">
+        <ImagePlus className="size-4" /> {busy ? "กำลังอัปโหลด…" : row.photo ? "เปลี่ยนรูป" : "เพิ่มรูปอาหาร"}
+        <input type="file" accept="image/*" className="hidden" disabled={busy} onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
+      </label>
+      {err && <p className="text-xs text-red-600">{err}</p>}
+    </div>
+  );
+}
+
 function LunchEditor({
   entry, job, update, hasLocal, applyRemote, settings, onBack,
 }: {
@@ -1032,7 +1067,8 @@ function LunchEditor({
   const doImport = () => {
     if (!impPicked.length) return;
     if (job.rows.length && !window.confirm(`แทนที่รายการอาหารเดิม ${job.rows.length} วัน ด้วยรายการที่นำเข้า ${impPicked.length} วัน ?`)) return;
-    update({ rows: impPicked.map((r) => ({ date: r.date, menu: impMenu(r) })) });
+    const photos = new Map(job.rows.filter((r) => r.photo).map((r) => [r.date, r.photo as string]));
+    update({ rows: impPicked.map((r) => ({ date: r.date, menu: impMenu(r), ...(photos.has(r.date) ? { photo: photos.get(r.date) as string } : {}) })) });
     setImp(null);
     document.getElementById("lunch-rows")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
@@ -1179,18 +1215,19 @@ function LunchEditor({
               variant="outline" size="sm"
               disabled={!gen.from || !gen.to}
               onClick={() => {
-                const keep = new Map(job.rows.map((r) => [r.date, r.menu]));
-                update({ rows: weekdaysBetween(gen.from, gen.to).map((d) => ({ date: d, menu: keep.get(d) ?? "" })) });
+                const keep = new Map(job.rows.map((r) => [r.date, r]));
+                update({ rows: weekdaysBetween(gen.from, gen.to).map((d) => ({ date: d, menu: keep.get(d)?.menu ?? "", ...(keep.get(d)?.photo ? { photo: keep.get(d)?.photo as string } : {}) })) });
               }}
             ><Wand2 className="size-4" /> สร้างแถว (ข้ามเสาร์-อาทิตย์)</Button>
             <Button variant="outline" size="sm" onClick={() => update({ rows: [...job.rows, { date: job.rows.at(-1)?.date ?? job.docDate, menu: "" }] })}><Plus className="size-4" /> เพิ่มวัน</Button>
           </div>
           <p className="text-xs text-muted-foreground">สร้างแถวแล้วลบวันหยุดนักขัตฤกษ์ออกเอง · พิมพ์เมนู 1 รายการต่อ 1 บรรทัด ระบบจะใส่เลขข้อให้</p>
           {job.rows.map((r, i) => (
-            <div key={i} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[11rem_1fr_auto]">
+            <div key={i} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[11rem_1fr_9rem_auto]">
               <Input type="date" value={r.date} onChange={(e) => setRow(i, { date: e.target.value })} />
               <Textarea rows={3} placeholder={"ข้าวสวย\nแกงจืดหมูสับ\nผลไม้"} value={r.menu} onChange={(e) => setRow(i, { menu: e.target.value })} />
-              <Button variant="ghost" size="icon" aria-label="ลบวัน" onClick={() => update({ rows: job.rows.filter((_, k) => k !== i) })}><Trash2 className="size-4" /></Button>
+              <LunchPhotoCell row={r} onChange={(photo) => setRow(i, { photo })} />
+              <Button variant="ghost" size="icon" aria-label="ลบวัน" onClick={() => { if (r.photo) void removeLunchPhoto(r.photo); update({ rows: job.rows.filter((_, k) => k !== i) }); }}><Trash2 className="size-4" /></Button>
             </div>
           ))}
           <div className={`rounded-lg border p-3 text-sm ${matches ? "" : "border-red-300 bg-red-50 text-red-700"}`}>
