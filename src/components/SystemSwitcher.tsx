@@ -4,7 +4,7 @@ import { CalendarRange, Package, Wallet } from "lucide-react";
 export const SYSTEMS = [
   { id: "bdmv", label: "ระบบการเงิน", full: "ระบบจัดการการเงิน", href: "https://bdmv.vercel.app/", icon: Wallet },
   { id: "budgetdm", label: "แผนการเบิกจ่าย", full: "ระบบแผนการเบิกจ่ายงบประมาณ", href: "https://budgetdm.vercel.app/", icon: CalendarRange },
-  { id: "bdmss", label: "ระบบพัสดุ", full: "ระบบบริหารงานพัสดุ", href: "https://bdmss.vercel.app/", icon: Package },
+  { id: "bdmss", label: "ระบบพัสดุ", full: "ระบบบริหารงานพัสดุ", href: "https://bdmss.vercel.app/dashboard", icon: Package },
 ] as const;
 
 export type SystemId = (typeof SYSTEMS)[number]["id"];
