@@ -29,3 +29,12 @@ export const saveLunchJob = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { version: saved?.[0] ? String(saved[0].updated_at) : null };
   });
+
+/** งานอาหารกลางวันทุกรายการที่บันทึกไว้ที่ส่วนกลาง (ใช้คัดลอกข้อมูลผู้รับจ้าง/สัญญาข้าม บค ได้ทุกเครื่อง) */
+export const listLunchJobs = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<{ key: string; json: string; updatedAt: string }[]> => {
+    const { data, error } = await db(context).from("lunch_jobs").select("key,data,updated_at").like("key", "lunch:%").order("updated_at", { ascending: false });
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as { key: string; data: unknown; updated_at: string }[]).map((r) => ({ key: String(r.key), json: JSON.stringify(r.data), updatedAt: String(r.updated_at) }));
+  });
