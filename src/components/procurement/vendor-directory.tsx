@@ -75,12 +75,12 @@ export function VendorSyncBar({
           ) : !central ? (
             <>
               <span className="text-amber-700">ร้านนี้ยังไม่อยู่ในรายชื่อกลาง</span>
-              <Button type="button" size="sm" variant="outline" disabled={dir.busy} onClick={() => void dir.save(vendor)}>บันทึกเข้ารายชื่อกลาง</Button>
+              <Button type="button" size="sm" className="bg-amber-500 font-semibold text-white shadow-sm hover:bg-amber-600" disabled={dir.busy} onClick={() => void dir.save(vendor)}>บันทึกเข้ารายชื่อกลาง</Button>
             </>
           ) : changed ? (
             <>
               <span className="text-amber-700">ข้อมูลที่กรอกต่างจากรายชื่อกลาง</span>
-              <Button type="button" size="sm" disabled={dir.busy} onClick={() => void dir.save(vendor)}>อัปเดตรายชื่อกลางให้ตรงกับที่กรอก</Button>
+              <Button type="button" size="sm" className="bg-sky-600 font-semibold text-white shadow-sm hover:bg-sky-700" disabled={dir.busy} onClick={() => void dir.save(vendor)}>อัปเดตรายชื่อกลางให้ตรงกับที่กรอก</Button>
             </>
           ) : (
             <span className="text-emerald-700">✓ ตรงกับรายชื่อกลาง</span>
@@ -97,7 +97,7 @@ export function VendorSyncBar({
       )}
       {dir.status === "ok" && localOnly.length > 0 ? (
         <div>
-          <Button type="button" size="sm" variant="outline" disabled={dir.busy} onClick={() => void dir.importLocal(localOnly)}>
+          <Button type="button" size="sm" className="bg-indigo-600 font-semibold text-white shadow-sm hover:bg-indigo-700" disabled={dir.busy} onClick={() => void dir.importLocal(localOnly)}>
             อัปโหลดผู้ขายที่เคยกรอกไว้ในเครื่องนี้ ({localOnly.length} ร้าน) ขึ้นรายชื่อกลาง
           </Button>
         </div>
