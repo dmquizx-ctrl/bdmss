@@ -178,13 +178,18 @@ export function matchTravelRequest(
     if (hit.length === 1) return { request: hit[0]!, via: "key" };
   }
   const pool = travel.filter((r) => !opts.exclude?.has(r.id));
-  // คำขอที่บันทึกยอดเบิกจริงไว้แล้ว: ยอดเบิก + วันที่เบิกตรงกับรายการทะเบียน = คู่เดียวที่เป็นไปได้
+  // ยอดรวมค่าใช้จ่ายของผู้เดินทางตามคำขอ — ถ้าเท่ากับยอดที่จ่ายจริง นับเป็นหลักฐานสนับสนุน
+  const travelSum = (r: BudgetRequest) => satang((r.travel?.travelers ?? []).reduce((t, p) => t + p.total, 0));
+  const sumOk = (r: BudgetRequest) => travelSum(r) === satang(entry.amount);
+  // คำขอที่บันทึกยอดเบิกจริงไว้แล้ว: ยอดเบิก + วันที่เบิกตรงกัน และยอดผู้เดินทางต้องสอดคล้อง จึงจะถือว่าแน่ชัด
   const paid = pool.filter((r) => r.disbursement && satang(r.disbursement.amount) === satang(entry.amount));
   const day = (entry as { date?: string }).date?.slice(0, 10) ?? "";
   const sameDay = day ? paid.filter((r) => r.disbursement?.date === day) : [];
-  if (sameDay.length === 1) return { request: sameDay[0]!, via: "disbursed" };
+  if (sameDay.length === 1) return { request: sameDay[0]!, via: sumOk(sameDay[0]!) ? "disbursed" : "auto" };
   if (paid.length === 1) return { request: paid[0]!, via: "auto" };
-  const auto = travelRequestFor(entry, pool);
+  // ยอดซ้ำหลายคำขอ: เหลือเฉพาะที่ยอดผู้เดินทางรวมตรงกับยอดจ่าย (ถ้ามี)
+  const narrowed = pool.filter(sumOk);
+  const auto = travelRequestFor(entry, narrowed.length ? narrowed : pool);
   return auto ? { request: auto, via: "auto" } : { request: null, via: null };
 }
 
