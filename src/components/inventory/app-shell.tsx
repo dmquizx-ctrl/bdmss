@@ -19,6 +19,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { PageScroller } from "@/components/inventory/page-scroller";
+import { SystemSwitcher } from "@/components/SystemSwitcher";
 import { useAuthGuard } from "@/lib/use-auth-guard";
 import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
 import {
@@ -155,7 +156,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       </Sidebar>
 
       <SidebarInset className="min-h-svh min-w-0 overflow-x-hidden bg-background">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border/70 bg-background/90 px-4 backdrop-blur-md md:px-8">
+        <SystemSwitcher current="bdmss" />
+        <header className="sticky top-9 z-20 flex h-16 items-center justify-between border-b border-border/70 bg-background/90 px-4 backdrop-blur-md md:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <SidebarTrigger aria-label="ย่อหรือขยายเมนู" />
             <div className="min-w-0">
