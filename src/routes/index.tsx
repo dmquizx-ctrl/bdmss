@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Eye, EyeOff } from "lucide-react";
 
@@ -40,6 +40,25 @@ function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // เช็กเซสชันเดิมก่อน: ถ้ายังล็อกอินค้างอยู่ให้ข้ามไป /dashboard เลย ไม่ต้องกรอกซ้ำ
+  const [checkingSession, setCheckingSession] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!active) return;
+        if (data.session) void navigate({ to: "/dashboard", replace: true });
+        else setCheckingSession(false);
+      })
+      .catch(() => {
+        if (active) setCheckingSession(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [navigate]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,6 +90,10 @@ function LoginPage() {
 
   const inputClass =
     "h-10 w-full rounded-md border border-slate-200 bg-slate-50 px-3 text-[16px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25";
+
+  if (checkingSession) {
+    return <main className="min-h-svh" style={{ background: PAGE_BACKGROUND }} aria-busy="true" />;
+  }
 
   return (
     <main
