@@ -3,6 +3,7 @@ import { ArrowLeft, Printer } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LunchSyncBar } from "@/components/procurement/lunch-sync-bar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { TravelMatch } from "@/lib/budget-items";
 import { formatMoney, formatThaiDate } from "@/lib/procurement-utils";
@@ -15,7 +16,7 @@ const tripText = (trip: Record<string, unknown>, key: string) => {
 
 /** ข้อมูลไปราชการที่ดึงจากระบบงบประมาณ (ดูอย่างเดียว) — แก้ไข/พิมพ์ฟอร์มได้ที่ระบบงบประมาณ */
 export function TravelPanel({
-  entry, match, requests, usedIds, onLink, onUnlink, loading, onBack,
+  entry, match, requests, usedIds, onLink, onUnlink, linkedId, hasLocalLink, applyRemoteLink, loading, onBack,
 }: {
   entry: { ref: string; date: string; description: string; amount: number };
   match: TravelMatch;
@@ -23,6 +24,10 @@ export function TravelPanel({
   usedIds: Map<string, string>;
   onLink: (requestId: string) => void;
   onUnlink: () => void;
+  /** คำขอที่ผูกไว้ (ว่าง = ยังไม่ผูก) และตัวซิงก์กับส่วนกลาง เพื่อให้ทุกเครื่องเห็นการผูกเดียวกัน */
+  linkedId: string;
+  hasLocalLink: boolean;
+  applyRemoteLink: (requestId: string) => void;
   /** คำขอทั้งหมดที่ดึงได้จากระบบงบประมาณ (ใช้ให้เลือกเองเมื่อจับคู่อัตโนมัติไม่ได้) */
   requests: BudgetRequest[];
   loading: boolean;
@@ -30,6 +35,7 @@ export function TravelPanel({
 }) {
   const travelRequests = requests.filter((r) => r.travel);
   const request = match.request;
+  const [changing, setChanging] = useState(false);
   const t = request?.travel;
   const draft = useMemo(() => (request ? travelDraftOf(request) : null), [request]);
   const html = useMemo(() => (draft ? buildTravelPrintHtml(draft) : ""), [draft]);
@@ -57,6 +63,7 @@ export function TravelPanel({
         <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" /> กลับ</Button>
         {html && match.via !== "auto" && <Button size="sm" onClick={() => void printNow()}><Printer className="size-4" /> พิมพ์บันทึกข้อความและใบเบิกไปราชการ</Button>}
       </div>
+      <LunchSyncBar syncKey={`travel:${entry.ref}`} job={{ requestId: linkedId }} hasLocal={hasLocalLink} apply={(d: { requestId: string }) => applyRemoteLink(d.requestId ?? "")} />
       <Card>
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2 text-lg">
@@ -67,10 +74,12 @@ export function TravelPanel({
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           {loading && <p className="text-muted-foreground">กำลังดึงข้อมูลจากระบบงบประมาณ...</p>}
-          {!loading && !t && (
+          {!loading && (!t || changing) && (
             <div className="space-y-2">
               <p className="text-amber-600">
-                {requests.length === 0
+                {changing
+                  ? "เลือกคำขอที่ถูกต้องสำหรับรายการนี้"
+                  : requests.length === 0
                   ? "ยังไม่ได้ข้อมูลจากระบบงบประมาณ"
                   : travelRequests.length === 0
                     ? `ระบบงบประมาณส่งคำขอมา ${requests.length} รายการ แต่ยังไม่มีรายการไปราชการที่มีข้อมูลผู้เดินทาง — ตรวจว่าระบบงบประมาณเผยแพร่เวอร์ชันล่าสุดแล้ว`
@@ -79,8 +88,8 @@ export function TravelPanel({
               {travelRequests.map((r) => {
                 const usedBy = usedIds.get(r.id);
                 return (
-                  <Button key={r.id} variant="outline" size="sm" disabled={!!usedBy} className="mr-2 h-auto whitespace-normal py-1 text-left" onClick={() => onLink(r.id)}>
-                    {r.requestNo || r.id} · {r.travel?.project || r.description} · {r.travel?.activity} · {formatMoney(r.amount)} บาท
+                  <Button key={r.id} variant="outline" size="sm" disabled={!!usedBy} className="mr-2 h-auto whitespace-normal py-1 text-left" onClick={() => { onLink(r.id); setChanging(false); }}>
+                    {r.requestNo || r.id} · {r.travel?.project || r.description} · {r.travel?.activity} · {r.date ? formatThaiDate(r.date) : ""} · {formatMoney(r.amount)} บาท · ผู้เดินทางรวม {formatMoney(r.travel?.travelers.reduce((s, p) => s + p.total, 0) ?? 0)}
                     {usedBy ? ` (ใช้กับ ${usedBy} แล้ว)` : ""}
                   </Button>
                 );
@@ -99,6 +108,7 @@ export function TravelPanel({
               {match.via === "linked" && (
                 <p className="text-xs text-emerald-700">ผูกกับคำขอ {request.requestNo || request.id} แล้ว <button className="underline" onClick={onUnlink}>ยกเลิกการผูก</button></p>
               )}
+              <p className="text-xs"><button className="underline" onClick={() => setChanging(true)}>ไม่ใช่คำขอนี้ — เลือกคำขออื่น</button></p>
               {match.via === "disbursed" && <p className="text-xs text-emerald-700">จับคู่จากยอดและวันที่เบิกจริงที่บันทึกไว้ในระบบงบประมาณ ({request.requestNo})</p>}
               {match.via === "key" && <p className="text-xs text-emerald-700">จับคู่จากเลขคำขอ {request.requestNo} ที่ระบุในรายการ</p>}
               <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
