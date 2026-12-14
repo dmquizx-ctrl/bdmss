@@ -104,14 +104,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                   const Icon = item.icon;
                   return (
                     <SidebarMenuItem key={item.id}>
-                      {item.id === "dashboard" || item.id === "procurement" || item.id === "budget" ? (
+                      {item.id === "dashboard" || item.id === "procurement" || item.id === "budget" || item.id === "vendors" ? (
                         <SidebarMenuButton
                           asChild
                           isActive={pathname === `/${item.id}`}
                           tooltip={item.label}
                           className="h-10"
                         >
-                          <Link to={item.id === "dashboard" ? "/dashboard" : item.id === "budget" ? "/budget" : "/procurement"}>
+                          <Link to={item.id === "dashboard" ? "/dashboard" : item.id === "budget" ? "/budget" : item.id === "vendors" ? "/vendors" : "/procurement"}>
                             <Icon aria-hidden="true" />
                             <span>{item.label}</span>
                           </Link>
