@@ -378,6 +378,8 @@ function ProcurementPage() {
           job={uj}
           history={utilHistoryFor(entry)}
           update={(patch) => setUtilJobs((all) => ({ ...all, [entry.ref]: { ...uj, ...patch } }))}
+          hasLocal={entry.ref in utilJobs}
+          applyRemote={(data) => setUtilJobs((all) => ({ ...all, [entry.ref]: data }))}
           settings={settings}
           onBack={() => setSelected(null)}
         />
@@ -398,7 +400,10 @@ function ProcurementPage() {
           requests={budgetRequests}
           usedIds={new Map(Object.entries(travelLinks).filter(([ref]) => ref !== entry.ref).map(([ref, id]) => [id, ref]))}
           onLink={(id) => setTravelLinks((all) => ({ ...all, [entry.ref]: id }))}
-          onUnlink={() => setTravelLinks((all) => { const { [entry.ref]: _drop, ...rest } = all; return rest; })}
+          onUnlink={() => setTravelLinks((all) => ({ ...all, [entry.ref]: "" }))}
+          linkedId={travelLinks[entry.ref] ?? ""}
+          hasLocalLink={entry.ref in travelLinks}
+          applyRemoteLink={(id) => setTravelLinks((all) => ({ ...all, [entry.ref]: id }))}
           loading={budgetKindInfo.state === "loading"}
           onBack={() => setSelected(null)}
         />
@@ -437,6 +442,8 @@ function ProcurementPage() {
           job={mj}
           update={(patch) => setMemoJobs((all) => ({ ...all, [entry.ref]: { ...mj, ...patch } }))}
           resetText={() => setMemoJobs((all) => ({ ...all, [entry.ref]: { ...mj, ...defaults } }))}
+          hasLocal={entry.ref in memoJobs}
+          applyRemote={(data) => setMemoJobs((all) => ({ ...all, [entry.ref]: data }))}
           settings={settings}
           onBack={() => setSelected(null)}
         />
@@ -485,6 +492,8 @@ function ProcurementPage() {
           job={job}
           update={update}
           jobs={jobs}
+          hasLocal={entry.ref in jobs}
+          applyRemote={(data) => setJobs((all) => ({ ...all, [entry.ref]: data }))}
           settings={settings}
           onBack={() => setSelected(null)}
         />
@@ -683,13 +692,15 @@ function SettingsForm({ settings, setSettings }: { settings: Settings; setSettin
 }
 
 function Editor({
-  entry, kind, job, update, jobs, settings, onBack,
+  entry, kind, job, update, jobs, hasLocal, applyRemote, settings, onBack,
 }: {
   entry: LedgerEntry;
   kind: JobKind;
   job: Job;
   update: (patch: Partial<Job>) => void;
   jobs: Record<string, Job>;
+  hasLocal: boolean;
+  applyRemote: (data: Job) => void;
   settings: Settings;
   onBack: () => void;
 }) {
@@ -768,6 +779,8 @@ function Editor({
         <span className="font-semibold">{entry.description}</span>
         <span className={`ml-auto text-lg font-bold tabular-nums ${isOverEgp(entry.amount) ? "text-red-600" : ""}`}>{formatMoney(entry.amount)} บาท<EgpBadge amount={entry.amount} /></span>
       </div>
+
+      <LunchSyncBar syncKey={`job:${entry.ref}`} job={job} hasLocal={hasLocal} apply={applyRemote} />
 
       <div className="doc-skip grid gap-4 lg:grid-cols-2">
         <Card>
@@ -877,12 +890,14 @@ function Editor({
 }
 
 function MemoEditor({
-  entry, job, update, resetText, settings, onBack,
+  entry, job, update, resetText, hasLocal, applyRemote, settings, onBack,
 }: {
   entry: LedgerEntry;
   job: MemoJob;
   update: (patch: Partial<MemoJob>) => void;
   resetText: () => void;
+  hasLocal: boolean;
+  applyRemote: (data: MemoJob) => void;
   settings: Settings;
   onBack: () => void;
 }) {
@@ -912,6 +927,8 @@ function MemoEditor({
         <span className="font-semibold">{entry.description}</span>
         <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
       </div>
+
+      <LunchSyncBar syncKey={`memo:${entry.ref}`} job={job} hasLocal={hasLocal} apply={applyRemote} />
 
       <Card className="doc-skip">
         <CardHeader><CardTitle className="text-base">ข้อความบันทึก</CardTitle></CardHeader>
@@ -1267,12 +1284,14 @@ function LunchEditor({
 }
 
 function UtilityEditor({
-  entry, job, history, update, settings, onBack,
+  entry, job, history, update, hasLocal, applyRemote, settings, onBack,
 }: {
   entry: LedgerEntry;
   job: UtilJob;
   history: LedgerEntry[];
   update: (patch: Partial<UtilJob>) => void;
+  hasLocal: boolean;
+  applyRemote: (data: UtilJob) => void;
   settings: Settings;
   onBack: () => void;
 }) {
@@ -1350,6 +1369,8 @@ function UtilityEditor({
         <span className="font-semibold">{entry.description}</span>
         <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
       </div>
+
+      <LunchSyncBar syncKey={`util:${entry.ref}`} job={job} hasLocal={hasLocal} apply={applyRemote} />
 
       <Card className="doc-skip">
         <CardHeader><CardTitle className="text-base">1) ยอดค่าสาธารณูปโภคแยกตามเดือน</CardTitle></CardHeader>
