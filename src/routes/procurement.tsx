@@ -30,6 +30,7 @@ import {
 import { BudgetFill } from "@/components/procurement/budget-fill";
 import { removeLunchPhoto, uploadLunchPhoto } from "@/lib/lunch-photos";
 import { LunchSyncBar } from "@/components/procurement/lunch-sync-bar";
+import { listLunchJobs } from "@/lib/lunch-jobs.functions";
 import { getBudgetKinds, getUtilityBudget, type UtilityBudget } from "@/lib/budget.functions";
 import { budgetKindFor, fiscalMonthName, fiscalMonthOf, sumActual, matchTravelRequest, type BudgetRequest } from "@/lib/budget-items";
 import { TravelPanel } from "@/components/procurement/travel-panel";
@@ -1060,6 +1061,43 @@ function LunchEditor({
   const [tplMonth, setTplMonth] = useState("");
   const tplKey = tplMonths.find((m) => m.key === (tplMonth || job.docDate.slice(0, 7)))?.key ?? tplMonths[0]!.key;
   const [impBusy, setImpBusy] = useState(false);
+
+  // ผู้รับจ้าง/สัญญาที่เคยกรอกไว้ใน บค อื่น (จากส่วนกลาง ทุกเครื่องเห็นตรงกัน) + รายชื่อกลาง
+  const contractorDir = useVendorDirectory();
+  type LunchSrc = { ref: string; job: LunchJob; updatedAt: string };
+  const [lunchSrc, setLunchSrc] = useState<LunchSrc[] | null>(null);
+  const [lunchSrcErr, setLunchSrcErr] = useState("");
+  useEffect(() => {
+    let off = false;
+    void (async () => {
+      try {
+        const rows = await listLunchJobs();
+        const found: LunchSrc[] = [];
+        for (const r of rows) {
+          const ref = r.key.replace(/^lunch:/, "");
+          if (ref === entry.ref) continue;
+          try {
+            const j = JSON.parse(r.json) as LunchJob;
+            if (j?.contractor?.name?.trim()) found.push({ ref, job: j, updatedAt: r.updatedAt });
+          } catch { /* ข้ามรายการที่อ่านไม่ได้ */ }
+        }
+        if (!off) setLunchSrc(found);
+      } catch (e) {
+        if (!off) setLunchSrcErr(e instanceof Error ? e.message : String(e));
+      }
+    })();
+    return () => { off = true; };
+  }, [entry.ref]);
+  // รวมเป็น "ผู้รับจ้าง + สัญญา" ชุดเดียวกัน (ใช้ซ้ำหลาย บค) ใหม่สุดก่อน
+  const lunchGroups = useMemo(() => {
+    const m = new Map<string, { src: LunchSrc; refs: string[] }>();
+    for (const x of lunchSrc ?? []) {
+      const k = `${normVendorName(x.job.contractor.name)}|${x.job.contractNo.trim()}`;
+      const g = m.get(k);
+      if (g) g.refs.push(x.ref); else m.set(k, { src: x, refs: [x.ref] });
+    }
+    return Array.from(m.values());
+  }, [lunchSrc]);
   const [impErr, setImpErr] = useState("");
   const readMenuFile = async (file: File) => {
     setImpErr(""); setImpBusy(true);
@@ -1141,6 +1179,48 @@ function LunchEditor({
         <Card>
           <CardHeader><CardTitle className="text-base">1) ผู้รับจ้างและสัญญาจ้าง</CardTitle></CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2 rounded-lg border border-dashed bg-muted/20 p-3 sm:col-span-2">
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium">ใช้ผู้รับจ้างและสัญญาจาก บค อื่นที่เคยกรอกแล้ว (ไม่ต้องพิมพ์ซ้ำ)</span>
+                <select
+                  className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  value=""
+                  disabled={lunchSrc === null}
+                  onChange={(e) => {
+                    const g = lunchGroups[Number(e.target.value)];
+                    if (!g) return;
+                    if (job.contractor.name.trim() && !window.confirm(`แทนที่ผู้รับจ้างและสัญญาของ ${entry.ref} ด้วยข้อมูลของ "${g.src.job.contractor.name}" ?`)) return;
+                    const s = g.src.job;
+                    update({
+                      contractor: { ...s.contractor }, contractNo: s.contractNo, contractDate: s.contractDate, contractTotal: s.contractTotal,
+                      contractCtrlNo: s.contractCtrlNo, projectNo: s.projectNo, students: s.students, rate: s.rate, whtRate: s.whtRate,
+                      committee: s.committee.map((c) => ({ ...c })), schoolTaxId: s.schoolTaxId,
+                    });
+                  }}
+                >
+                  <option value="">
+                    {lunchSrc === null ? (lunchSrcErr ? "โหลดจากส่วนกลางไม่ได้" : "กำลังโหลด…") : lunchGroups.length ? "— เลือกจากที่เคยกรอก —" : "ยังไม่มี บค อื่นที่กรอกผู้รับจ้างไว้"}
+                  </option>
+                  {lunchGroups.map((g, i) => (
+                    <option key={i} value={i}>
+                      {g.src.job.contractor.name} · สัญญา {g.src.job.contractNo || "-"}{g.src.job.contractTotal ? ` · วงเงิน ${formatMoney(g.src.job.contractTotal)}` : ""} · ใช้ใน {g.refs.slice(0, 3).join(", ")}{g.refs.length > 3 ? ` +${g.refs.length - 3}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="text-xs text-muted-foreground">จะคัดลอกผู้รับจ้าง สัญญา เลขคุมสัญญา เลข e-GP จำนวนนักเรียน อัตรา ภาษี คณะกรรมการ และเลขภาษีโรงเรียน — งวดที่ รายการอาหารรายวัน และเลขคุมตรวจรับของงวดนี้ยังกรอกเองตามปกติ</p>
+              {lunchSrcErr ? <p className="text-xs text-red-600">โหลดข้อมูลจาก บค อื่นไม่ได้: {lunchSrcErr}</p> : null}
+              <VendorPicker
+                list={contractorDir.list}
+                status={contractorDir.status}
+                selectedName={job.contractor.name}
+                onPick={(name) => {
+                  const v = contractorDir.list.find((x) => normVendorName(x.name) === normVendorName(name));
+                  if (v) setContractor({ name: v.name, address: [v.address1, v.address2].filter(Boolean).join(" "), taxId: v.taxId });
+                }}
+              />
+              <VendorSyncBar vendor={{ name: job.contractor.name, address1: job.contractor.address, taxId: job.contractor.taxId }} dir={contractorDir} localOnly={[]} />
+            </div>
             <Field label="ชื่อผู้รับจ้าง" className="sm:col-span-2"><Input value={job.contractor.name} onChange={(e) => setContractor({ name: e.target.value })} /></Field>
             <Field label="ที่อยู่ผู้รับจ้าง (เช่น 120 หมู่ 8 ตำบล… อำเภอ… จังหวัด…)" className="sm:col-span-2"><Input value={job.contractor.address} onChange={(e) => setContractor({ address: e.target.value })} /></Field>
             <Field label="เลขประจำตัวประชาชน/ผู้เสียภาษีผู้รับจ้าง" className="sm:col-span-2"><Input value={job.contractor.taxId} onChange={(e) => setContractor({ taxId: e.target.value })} /></Field>
