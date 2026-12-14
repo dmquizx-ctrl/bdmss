@@ -40,7 +40,7 @@ export function useVendorDirectory() {
   };
 
   return {
-    list, status, error, busy, note,
+    list, status, error, busy, note, reload,
     save: (v: Partial<VendorFields>) => run(async () => { await saveVendor({ data: { vendor: v } }); return "บันทึกลงรายชื่อกลางแล้ว"; }),
     remove: (name: string) => run(async () => { await deleteVendor({ data: { name } }); return "ลบออกจากรายชื่อกลางแล้ว"; }),
     importLocal: (vs: Partial<VendorFields>[]) => run(async () => { const r = await importVendors({ data: { vendors: vs } }); return `อัปโหลดผู้ขายขึ้นรายชื่อกลาง ${r.added} ร้าน`; }),
