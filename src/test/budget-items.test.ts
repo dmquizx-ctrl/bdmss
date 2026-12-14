@@ -130,12 +130,21 @@ describe("คำขอไปราชการจากระบบงบปร�
     expect(matchTravelRequest(e, [a, b], { linkedId: "17" }).via).toBe("linked");
   });
   it("ยอดและชื่อซ้ำกัน แยกด้วยยอด/วันที่เบิกจริงที่บันทึกไว้", () => {
-    const a = { ...r("17", 400, "ค่าเบี้ยเลี้ยง"), disbursement: { amount: 400, date: "2026-12-04" } };
+    const ra = r("17", 400, "ค่าเบี้ยเลี้ยง");
+    const a = { ...ra, travel: { ...ra.travel, travelers: [{ name: "ก", position: "", days: 1, allowance: 0, lodging: 0, transport: 0, other: 0, note: "", total: 400 }] }, disbursement: { amount: 400, date: "2026-12-04" } };
     const b = r("18", 400, "ค่าเบี้ยเลี้ยง");
     const m = matchTravelRequest({ description: "จ่ายเงินค่าเบี้ยเลี้ยง", amount: 400, date: "2026-12-04" }, [b, a]);
     expect(m.request?.id).toBe("17");
     expect(m.via).toBe("disbursed");
     // วันที่ไม่ตรงแต่มีคำขอเดียวที่เบิกแล้ว: ให้คนยืนยัน
     expect(matchTravelRequest({ description: "x", amount: 400, date: "2026-12-05" }, [b, a]).via).toBe("auto");
+  });
+  it("ยอดผู้เดินทางไม่สอดคล้องกับยอดจ่าย ต้องให้คนยืนยัน และเลือกคำขอที่ยอดรวมตรงก่อน", () => {
+    const withTotal = (id: string, total: number) => { const x = r(id, 400, "ค่าเบี้ยเลี้ยง"); return { ...x, travel: { ...x.travel, travelers: [{ name: "ก", position: "", days: 1, allowance: 0, lodging: 0, transport: 0, other: 0, note: "", total }] } }; };
+    const a = { ...withTotal("17", 0), disbursement: { amount: 400, date: "2026-12-04" } };
+    const b = withTotal("18", 400);
+    const e = { description: "จ่ายเงินค่าเบี้ยเลี้ยง", amount: 400, date: "2026-12-04" };
+    expect(matchTravelRequest(e, [a, b]).via).toBe("auto");
+    expect(matchTravelRequest(e, [b]).request?.id).toBe("18");
   });
 });
