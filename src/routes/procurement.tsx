@@ -30,7 +30,7 @@ import {
 import { BudgetFill } from "@/components/procurement/budget-fill";
 import { removeLunchPhoto, uploadLunchPhoto } from "@/lib/lunch-photos";
 import { LunchSyncBar } from "@/components/procurement/lunch-sync-bar";
-import { listLunchJobs } from "@/lib/lunch-jobs.functions";
+import { listLunchJobs, loadLunchJob, saveLunchJob } from "@/lib/lunch-jobs.functions";
 import { getBudgetKinds, getUtilityBudget, type UtilityBudget } from "@/lib/budget.functions";
 import { budgetKindFor, fiscalMonthName, fiscalMonthOf, sumActual, matchTravelRequest, type BudgetRequest } from "@/lib/budget-items";
 import { TravelPanel } from "@/components/procurement/travel-panel";
@@ -72,6 +72,8 @@ type Job = {
   purpose: string;
   days: number;
   docDate: string;
+  /** true = เจ้าหน้าที่แก้วันที่ทำเอกสารเอง (ไม่ยึดวันที่เบิกในทะเบียนคู่จ่าย) */
+  docDateManual?: boolean;
   inspectDate: string;
   vatIncluded: boolean;
   vendor: Vendor;
@@ -91,7 +93,7 @@ type Settings = {
 };
 
 type UtilJob = {
-  docDate: string; docNo: string; rows: UtilRow[]; payerName: string; bank: string; budget: number; previous: number;
+  docDate: string; docDateManual?: boolean; docNo: string; rows: UtilRow[]; payerName: string; bank: string; budget: number; previous: number;
   /** ชื่อโครงการที่พิมพ์เอง (ว่าง = ใช้ชื่อโครงการจากระบบงบประมาณ) */
   projectName?: string;
   /** จำนวนฉบับหลักฐานที่แก้เอง (ไม่ระบุ = เดือนละ 2 ฉบับอัตโนมัติ) */
@@ -370,7 +372,7 @@ function ProcurementPage() {
     const rowsFromLedger = baseUj.rows.length === 1 && !(baseUj.rows[0].water || baseUj.rows[0].electric || baseUj.rows[0].internet || baseUj.rows[0].misc)
       ? [{ ...baseUj.rows[0], month: thaiShortMonth(entry.date) }]
       : baseUj.rows;
-    const uj: UtilJob = { ...baseUj, rows: rowsFromLedger, docDate: entry.date || baseUj.docDate, docNo: baseUj.docNo.trim() || entry.ref, payerName: baseUj.payerName === "" ? FINANCE_STAFF[0] : baseUj.payerName, bank: baseUj.bank.trim() ? baseUj.bank : sourceBank || SCHOOL_ACCOUNTS[0].text };
+    const uj: UtilJob = { ...baseUj, rows: rowsFromLedger, docDate: baseUj.docDateManual && baseUj.docDate ? baseUj.docDate : entry.date || baseUj.docDate, docNo: baseUj.docNo.trim() || entry.ref, payerName: baseUj.payerName === "" ? FINANCE_STAFF[0] : baseUj.payerName, bank: baseUj.bank.trim() ? baseUj.bank : sourceBank || SCHOOL_ACCOUNTS[0].text };
     return (
       <AppShell>
         <style>{documentCss}</style>
@@ -480,9 +482,9 @@ function ProcurementPage() {
       requester: src?.requester ?? settings.requester,
       done: false,
     };
-    // วันที่ทำเอกสารยึดวันที่เบิกจากทะเบียนคู่จ่ายเสมอ (ไม่ใช้ค่าที่เคยบันทึกไว้)
+    // วันที่ทำเอกสาร: ปกติยึดวันที่เบิกจากทะเบียนคู่จ่าย แต่ถ้าเจ้าหน้าที่แก้เอง (เช่น ต้องขอก่อนวันเบิก) ใช้ค่าที่แก้
     // รายการสินค้าที่ยังว่าง (เคยเปิดไว้แต่ไม่ได้กรอก) ให้เติมอัตโนมัติ
-    const job: Job = { ...baseJob, docDate: entry.date || baseJob.docDate, items: isBlankItems(baseJob.items) ? autoItems : baseJob.items };
+    const job: Job = { ...baseJob, docDate: baseJob.docDateManual && baseJob.docDate ? baseJob.docDate : entry.date || baseJob.docDate, items: isBlankItems(baseJob.items) ? autoItems : baseJob.items };
     const update = (patch: Partial<Job>) => setJobs((all) => ({ ...all, [entry.ref]: { ...job, ...patch } }));
     return (
       <AppShell>
@@ -789,7 +791,28 @@ function Editor({
           <CardContent className="grid gap-3 sm:grid-cols-2">
             <Field label="ชื่อโครงการ/กิจกรรม" className="sm:col-span-2"><Input value={job.project} onChange={(e) => update({ project: e.target.value })} /></Field>
             <Field label="เพื่อ (วัตถุประสงค์)" className="sm:col-span-2"><Input value={job.purpose} onChange={(e) => update({ purpose: e.target.value })} /></Field>
-            <Field label="วันที่ทำเอกสาร (ตามวันที่เบิกในทะเบียนคู่จ่าย)"><Input type="date" value={job.docDate} readOnly disabled /></Field>
+            <Field label="วันที่ทำเอกสาร (แก้ได้ · ปกติตามวันที่เบิกในทะเบียนคู่จ่าย)">
+            <div className="space-y-1">
+              <Input
+                type="date"
+                value={job.docDate}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (!next) return;
+                  // วันตรวจรับที่เคยคำนวณอัตโนมัติจากวันที่เดิม ให้เลื่อนตามวันที่ใหม่
+                  const followed = job.inspectDate === addDaysIso(job.docDate, job.days - 1) ? { inspectDate: addDaysIso(next, job.days - 1) } : {};
+                  update({ docDate: next, docDateManual: true, ...followed });
+                }}
+              />
+              {entry.date && job.docDate !== entry.date ? (
+                <p className="text-xs text-muted-foreground">
+                  วันที่เบิกในทะเบียน: {formatThaiDate(entry.date)} ·{" "}
+                  <button type="button" className="underline" onClick={() => update({ docDate: entry.date, docDateManual: false, ...(job.inspectDate === addDaysIso(job.docDate, job.days - 1) ? { inspectDate: addDaysIso(entry.date, job.days - 1) } : {}) })}>ใช้ตามทะเบียน</button>
+                </p>
+              ) : null}
+              {entry.date && job.docDate > entry.date ? <p className="text-xs text-amber-700">วันที่ทำเอกสารอยู่หลังวันที่เบิก — ปกติต้องทำก่อนหรือวันเดียวกับวันที่เบิก</p> : null}
+            </div>
+          </Field>
             <Field label="วันที่ตรวจรับ/เบิก"><Input type="date" value={job.inspectDate} onChange={(e) => update({ inspectDate: e.target.value })} /></Field>
             <Field label="ส่งมอบภายใน (วัน)"><Input type="number" min={1} value={job.days} onChange={(e) => update({ days: Number(e.target.value) || 1 })} /></Field>
             <StaffPersonFields nameLabel="ผู้ตรวจรับพัสดุ (ชื่อ)" posLabel="ตำแหน่งผู้ตรวจรับ" value={job.inspector} onChange={(p) => update({ inspector: p })} />
@@ -1089,15 +1112,53 @@ function LunchEditor({
     return () => { off = true; };
   }, [entry.ref]);
   // รวมเป็น "ผู้รับจ้าง + สัญญา" ชุดเดียวกัน (ใช้ซ้ำหลาย บค) ใหม่สุดก่อน
-  const lunchGroups = useMemo(() => {
-    const m = new Map<string, { src: LunchSrc; refs: string[] }>();
+  // รายการที่ลบออกจากตัวเลือกแล้ว (เก็บที่ส่วนกลาง ทุกเครื่องเห็นตรงกัน) — ลบแค่ตัวเลือก ไม่ได้แก้เอกสารของ บค ต้นทาง
+  const HIDDEN_KEY = "cfg:hidden-contractors";
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [hiddenNote, setHiddenNote] = useState("");
+  const hiddenVersion = useRef<string | null>(null);
+  useEffect(() => {
+    let off = false;
+    void (async () => {
+      try {
+        const r = await loadLunchJob({ data: { key: HIDDEN_KEY } });
+        if (off) return;
+        hiddenVersion.current = r?.version ?? null;
+        const list = r ? (JSON.parse(r.json) as unknown) : [];
+        setHidden(Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : []);
+      } catch { /* โหลดไม่ได้ = ไม่ซ่อนอะไร */ }
+    })();
+    return () => { off = true; };
+  }, []);
+  const saveHidden = async (next: string[]) => {
+    setHiddenNote("");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const { version } = await saveLunchJob({ data: { key: HIDDEN_KEY, json: JSON.stringify(next), base: hiddenVersion.current } });
+        if (version) { hiddenVersion.current = version; setHidden(next); return; }
+        // มีคนแก้พร้อมกัน: โหลดรุ่นล่าสุดแล้วรวมกัน
+        const r = await loadLunchJob({ data: { key: HIDDEN_KEY } });
+        hiddenVersion.current = r?.version ?? null;
+        const remote = r ? (JSON.parse(r.json) as string[]) : [];
+        next = next.length >= hidden.length ? Array.from(new Set([...remote, ...next])) : next;
+      } catch (e) {
+        setHiddenNote(`ลบไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`);
+        return;
+      }
+    }
+    setHiddenNote("ลบไม่สำเร็จ มีการแก้ไขพร้อมกัน ลองอีกครั้ง");
+  };
+  const allLunchGroups = useMemo(() => {
+    const m = new Map<string, { key: string; src: LunchSrc; refs: string[] }>();
     for (const x of lunchSrc ?? []) {
       const k = `${normVendorName(x.job.contractor.name)}|${x.job.contractNo.trim()}`;
       const g = m.get(k);
-      if (g) g.refs.push(x.ref); else m.set(k, { src: x, refs: [x.ref] });
+      if (g) g.refs.push(x.ref); else m.set(k, { key: k, src: x, refs: [x.ref] });
     }
     return Array.from(m.values());
   }, [lunchSrc]);
+  const lunchGroups = useMemo(() => allLunchGroups.filter((g) => !hidden.includes(g.key)), [allLunchGroups, hidden]);
+  const hiddenCount = allLunchGroups.length - lunchGroups.length;
   const [impErr, setImpErr] = useState("");
   const readMenuFile = async (file: File) => {
     setImpErr(""); setImpBusy(true);
@@ -1208,6 +1269,30 @@ function LunchEditor({
                   ))}
                 </select>
               </label>
+              {lunchGroups.length > 0 || hiddenCount > 0 ? (
+                <details className="rounded-md border bg-background px-3 py-2 text-sm">
+                  <summary className="cursor-pointer select-none text-xs font-medium text-muted-foreground">จัดการตัวเลือกที่เลือกได้ ({lunchGroups.length} รายการ) — ลบรายการที่ไม่ใช้</summary>
+                  <ul className="mt-2 space-y-1.5">
+                    {lunchGroups.map((g) => (
+                      <li key={g.key} className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 flex-1 truncate">{g.src.job.contractor.name} · สัญญา {g.src.job.contractNo || "-"} · ใช้ใน {g.refs.join(", ")}</span>
+                        <Button
+                          type="button" size="sm" variant="ghost" className="shrink-0 text-red-600"
+                          onClick={() => { if (window.confirm(`ลบ "${g.src.job.contractor.name}" ออกจากตัวเลือก?\nเอกสารของ ${g.refs.join(", ")} ไม่ได้รับผลกระทบ`)) void saveHidden([...hidden, g.key]); }}
+                        >
+                          ลบ
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                  {hiddenCount > 0 ? (
+                    <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => { if (window.confirm(`นำรายการที่ลบไว้ ${hiddenCount} รายการกลับมา?`)) void saveHidden([]); }}>
+                      กู้คืนรายการที่ลบไว้ ({hiddenCount})
+                    </Button>
+                  ) : null}
+                  {hiddenNote ? <p className="mt-1 text-xs text-red-600">{hiddenNote}</p> : null}
+                </details>
+              ) : null}
               <p className="text-xs text-muted-foreground">จะคัดลอกผู้รับจ้าง สัญญา เลขคุมสัญญา เลข e-GP จำนวนนักเรียน อัตรา ภาษี คณะกรรมการ และเลขภาษีโรงเรียน — งวดที่ รายการอาหารรายวัน และเลขคุมตรวจรับของงวดนี้ยังกรอกเองตามปกติ</p>
               {lunchSrcErr ? <p className="text-xs text-red-600">โหลดข้อมูลจาก บค อื่นไม่ได้: {lunchSrcErr}</p> : null}
               <VendorPicker
@@ -1585,7 +1670,18 @@ function UtilityEditor({
             );
           })()}
           <Field label="เบิกครั้งก่อน (ยอดสะสมที่เบิกไปแล้ว บาท)"><Input type="number" min={0} value={job.previous} onChange={(e) => update({ previous: num(e.target.value) })} /></Field>
-          <Field label="วันที่ทำเอกสาร (ตามวันที่เบิกในทะเบียนคู่จ่าย)"><Input type="date" value={job.docDate} readOnly disabled /></Field>
+          <Field label="วันที่ทำเอกสาร (แก้ได้ · ปกติตามวันที่เบิกในทะเบียนคู่จ่าย)">
+            <div className="space-y-1">
+              <Input type="date" value={job.docDate} onChange={(e) => { if (e.target.value) update({ docDate: e.target.value, docDateManual: true }); }} />
+              {entry.date && job.docDate !== entry.date ? (
+                <p className="text-xs text-muted-foreground">
+                  วันที่เบิกในทะเบียน: {formatThaiDate(entry.date)} ·{" "}
+                  <button type="button" className="underline" onClick={() => update({ docDate: entry.date, docDateManual: false })}>ใช้ตามทะเบียน</button>
+                </p>
+              ) : null}
+              {entry.date && job.docDate > entry.date ? <p className="text-xs text-amber-700">วันที่ทำเอกสารอยู่หลังวันที่เบิก — ปกติต้องทำก่อนหรือวันเดียวกับวันที่เบิก</p> : null}
+            </div>
+          </Field>
           <Field label="ที่ (เลขหนังสือ) — ดึงจากเลข บค ในทะเบียน"><Input value={job.docNo} placeholder={entry.ref} onChange={(e) => update({ docNo: e.target.value })} /></Field>
           <Field label="งาน/โครงการ (ชื่อโครงการในบันทึกข้อความ)">
             <Input value={job.projectName ?? ""} placeholder={autoProject} onChange={(e) => update({ projectName: e.target.value })} />
