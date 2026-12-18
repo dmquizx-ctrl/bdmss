@@ -6,7 +6,9 @@ import { AppShell } from "@/components/inventory/app-shell";
 import {
   documentCss,
   documentTitles,
+  hireTitles,
   renderDocument,
+  renderHireDocument,
   renderUtilityDocument,
   renderMemoDocument,
   printDocs,
@@ -466,9 +468,10 @@ function ProcurementPage() {
     const itemsTotal = (its: DocItem[]) => Math.round(its.reduce((t, i) => t + i.qty * i.price, 0) * 100) / 100;
     const project0 = similar?.project || defaultProjectName(entry.description);
     // รายการสินค้าอัตโนมัติ: ใช้ของงานชื่อเดียวกันถ้ายอดรวมตรงกับยอดในทะเบียน ไม่งั้นใส่เป็น 1 รายการเท่ายอดทะเบียน
+    const isHireKind = kindOf(entry) === "hire";
     const autoItems: DocItem[] = similar && !isBlankItems(similar.items) && itemsTotal(similar.items) === Math.round(entry.amount * 100) / 100
       ? similar.items.map((i) => ({ ...i }))
-      : [{ name: `วัสดุอุปกรณ์สำหรับ${projectLabel(project0)}`, qty: 1, unit: "รายการ", price: entry.amount }];
+      : [{ name: isHireKind ? `จ้างเหมาบริการสำหรับ${projectLabel(project0)}` : `วัสดุอุปกรณ์สำหรับ${projectLabel(project0)}`, qty: 1, unit: "รายการ", price: entry.amount }];
     const baseJob: Job = jobs[entry.ref] ?? {
       project: project0,
       purpose: similar?.purpose || "ใช้ในการจัดกิจกรรมตามโครงการ",
@@ -739,11 +742,18 @@ function Editor({
   const total = job.items.reduce((s, i) => s + i.qty * i.price, 0);
   const diff = Math.round((total - entry.amount) * 100) / 100;
   const usable = job.items.filter((i) => i.name.trim());
-  const blocked = kind === "hire" ? "แบบฟอร์มจัดจ้างยังไม่พร้อมใช้ (ส่งตัวอย่างฟอร์มจัดจ้างมาเพิ่มได้)" :
+  // ชุดเอกสารและคำเรียกตามประเภท: จัดซื้อ = ผู้ขาย/สินค้า · จัดจ้าง = ผู้รับจ้าง/งานจ้าง
+  const isHire = kind === "hire";
+  const docTitles: readonly string[] = isHire ? hireTitles : documentTitles;
+  const renderDoc = isHire ? renderHireDocument : renderDocument;
+  const W = isHire
+    ? { party: "ผู้รับจ้าง", partyShop: "ผู้รับจ้าง", itemsTitle: "รายการงานจ้าง", itemName: "ชื่องานจ้าง", deliver: "แล้วเสร็จภายใน (วัน)", note: "หนังสือส่งมอบงานเลขที่", oneItem: `จ้างเหมาบริการสำหรับ${projectLabel(job.project)}` }
+    : { party: "ผู้ขาย", partyShop: "ผู้ขาย/ร้านค้า", itemsTitle: "รายการสินค้า", itemName: "ชื่อสินค้า", deliver: "ส่งมอบภายใน (วัน)", note: "ใบส่งของเลขที่", oneItem: `วัสดุอุปกรณ์สำหรับ${projectLabel(job.project)}` };
+  const blocked =
     kind === "travel" ? "แบบฟอร์มไปราชการยังไม่พร้อมใช้ (ส่งตัวอย่างฟอร์มไปราชการมาเพิ่มได้)" :
-    !job.vendor.name.trim() ? "กรอกชื่อผู้ขายก่อนพิมพ์" :
-    usable.length === 0 ? "กรอกรายการสินค้าอย่างน้อย 1 รายการ" :
-    diff !== 0 ? "ยอดรวมรายการสินค้าต้องเท่ากับยอดในทะเบียนคู่จ่าย" : "";
+    !job.vendor.name.trim() ? `กรอกชื่อ${W.party}ก่อนพิมพ์` :
+    usable.length === 0 ? `กรอก${W.itemsTitle}อย่างน้อย 1 รายการ` :
+    diff !== 0 ? `ยอดรวม${W.itemsTitle}ต้องเท่ากับยอดในทะเบียนคู่จ่าย` : "";
 
   const setItem = (i: number, patch: Partial<DocItem>) =>
     update({ items: job.items.map((it, idx) => (idx === i ? { ...it, ...patch } : it)) });
@@ -771,6 +781,7 @@ function Editor({
     director: settings.director,
     inspector: job.inspector,
     requester: job.requester,
+    payer: settings.finance,
     school: settings.school,
   };
 
@@ -814,7 +825,7 @@ function Editor({
             </div>
           </Field>
             <Field label="วันที่ตรวจรับ/เบิก"><Input type="date" value={job.inspectDate} onChange={(e) => update({ inspectDate: e.target.value })} /></Field>
-            <Field label="ส่งมอบภายใน (วัน)"><Input type="number" min={1} value={job.days} onChange={(e) => update({ days: Number(e.target.value) || 1 })} /></Field>
+            <Field label={W.deliver}><Input type="number" min={1} value={job.days} onChange={(e) => update({ days: Number(e.target.value) || 1 })} /></Field>
             <StaffPersonFields nameLabel="ผู้ตรวจรับพัสดุ (ชื่อ)" posLabel="ตำแหน่งผู้ตรวจรับ" value={job.inspector} onChange={(p) => update({ inspector: p })} />
             <StaffPersonFields nameLabel="ผู้เบิก (ชื่อ)" posLabel="ตำแหน่งผู้เบิก" value={job.requester} onChange={(p) => update({ requester: p })} />
             <PositionDatalist />
@@ -822,10 +833,10 @@ function Editor({
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="text-base">2) ผู้ขาย</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">2) {W.party}</CardTitle></CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2">
             <VendorPicker list={vendorDir.list} status={vendorDir.status} selectedName={job.vendor.name} onPick={pickVendor} />
-            <Field label="ชื่อผู้ขาย/ร้านค้า" className="sm:col-span-2">
+            <Field label={`ชื่อ${W.partyShop}`} className="sm:col-span-2">
               <Input list="vendor-list" value={job.vendor.name} onChange={(e) => {
                 if (vendors.get(e.target.value)) pickVendor(e.target.value);
                 else setVendor({ name: e.target.value });
@@ -839,9 +850,9 @@ function Editor({
             <Field label="เลขประจำตัวผู้เสียภาษี"><Input value={job.vendor.taxId} onChange={(e) => setVendor({ taxId: e.target.value })} /></Field>
             <Field label="ใบเสนอราคาเลขที่"><Input value={job.vendor.quoteNo} onChange={(e) => setVendor({ quoteNo: e.target.value })} /></Field>
             <Field label="ลงวันที่ใบเสนอราคา"><Input type="date" value={job.vendor.quoteDate} onChange={(e) => setVendor({ quoteDate: e.target.value })} /></Field>
-            <Field label="ผู้ลงนามฝั่งผู้ขาย"><Input value={job.vendor.repName} onChange={(e) => setVendor({ repName: e.target.value })} /></Field>
+            <Field label={`ผู้ลงนามฝั่ง${W.party}`}><Input value={job.vendor.repName} onChange={(e) => setVendor({ repName: e.target.value })} /></Field>
             <Field label="ตำแหน่ง"><Input value={job.vendor.repPos} onChange={(e) => setVendor({ repPos: e.target.value })} /></Field>
-            <Field label="ใบส่งของเลขที่"><Input value={job.vendor.deliveryNoteNo} onChange={(e) => setVendor({ deliveryNoteNo: e.target.value })} /></Field>
+            <Field label={W.note}><Input value={job.vendor.deliveryNoteNo} onChange={(e) => setVendor({ deliveryNoteNo: e.target.value })} /></Field>
             <label className="flex items-center gap-2 pt-5 text-sm">
               <input type="checkbox" checked={job.vatIncluded} onChange={(e) => update({ vatIncluded: e.target.checked })} />
               ราคารวมภาษีมูลค่าเพิ่ม 7%
@@ -852,19 +863,19 @@ function Editor({
 
       <Card className="doc-skip">
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-base">3) รายการสินค้า</CardTitle>
-          <Button variant="outline" size="sm" onClick={() => update({ items: [{ name: `วัสดุอุปกรณ์สำหรับ${projectLabel(job.project)}`, qty: 1, unit: "รายการ", price: entry.amount }] })}>
+          <CardTitle className="text-base">3) {W.itemsTitle}</CardTitle>
+          <Button variant="outline" size="sm" onClick={() => update({ items: [{ name: W.oneItem, qty: 1, unit: "รายการ", price: entry.amount }] })}>
             <Wand2 className="size-4" /> ใส่เป็น 1 รายการเท่ายอดทะเบียน
           </Button>
         </CardHeader>
         <CardContent className="space-y-2">
           <datalist id="item-list">{Array.from(catalog.keys()).map((n) => <option key={n} value={n} />)}</datalist>
           <div className="hidden grid-cols-[1fr_5rem_6rem_7rem_7rem_2.5rem] gap-2 text-xs text-muted-foreground md:grid">
-            <span>ชื่อสินค้า</span><span>จำนวน</span><span>หน่วย</span><span>ราคา/หน่วย</span><span className="text-right">รวม</span><span />
+            <span>{W.itemName}</span><span>จำนวน</span><span>หน่วย</span><span>ราคา/หน่วย</span><span className="text-right">รวม</span><span />
           </div>
           {job.items.map((it, i) => (
             <div key={i} className="grid grid-cols-2 gap-2 md:grid-cols-[1fr_5rem_6rem_7rem_7rem_2.5rem]">
-              <Input className="col-span-2 md:col-span-1" list="item-list" placeholder="ชื่อสินค้า" value={it.name} onChange={(e) => {
+              <Input className="col-span-2 md:col-span-1" list="item-list" placeholder={W.itemName} value={it.name} onChange={(e) => {
                 const known = catalog.get(e.target.value);
                 setItem(i, known && it.price === 0 ? { name: e.target.value, unit: known.unit, price: known.price } : { name: e.target.value });
               }} />
@@ -886,11 +897,11 @@ function Editor({
 
       <div className="doc-skip sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur">
         <Button size="lg" onClick={() => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) { update({ done: true }); printNow(null); } }}>
-          <Printer className="size-5" /> พิมพ์ออกเครื่องพิมพ์ ({documentTitles.length} หน้า)
+          <Printer className="size-5" /> พิมพ์ออกเครื่องพิมพ์ ({docTitles.length} หน้า)
         </Button>
         <select className="h-10 rounded-md border bg-background px-2 text-sm" value="" onChange={(e) => { if (e.target.value === "") return; if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) printNow(Number(e.target.value)); e.target.value = ""; }}>
           <option value="">พิมพ์ทีละใบ...</option>
-          {documentTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
+          {docTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
         </select>
         <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
       </div>
@@ -898,13 +909,13 @@ function Editor({
 
       <div ref={boxRef} className="doc-zoom overflow-x-hidden rounded-xl bg-muted/50 p-3">
         <div ref={fitRef} className="doc-print-area doc-sheet">
-          {documentTitles.map((_, i) => (
+          {docTitles.map((_, i) => (
             <div key={i} data-doc={i} style={{ zoom: scale(210) }}>
               <div className="doc-skip mb-1 flex items-center justify-between gap-2 px-1">
-                <span className="text-xs text-muted-foreground">{i + 1}. {documentTitles[i]}</span>
+                <span className="text-xs text-muted-foreground">{i + 1}. {docTitles[i]}</span>
                 <Button variant="outline" size="sm" onClick={() => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) printNow(i); }}><Printer className="size-4" /> พิมพ์ใบนี้</Button>
               </div>
-              {renderDocument(i, data)}
+              {renderDoc(i, data)}
             </div>
           ))}
         </div>
