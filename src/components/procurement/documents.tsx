@@ -26,6 +26,8 @@ export type DocData = {
   director: Person;
   inspector: Person;
   requester: Person;
+  /** ผู้จ่ายเงิน (ครูการเงิน) — ใช้ในใบสำคัญรับเงินของชุดจัดจ้าง */
+  payer?: Person;
   school: { name: string; area: string; address1: string; address2: string; phone: string };
 };
 
@@ -1102,6 +1104,363 @@ export function renderLunchDocument(index: number, l: LunchData) {
     case 5: return <LunchReceipt l={l} />;
     case 6: return <LunchTaxCert l={l} />;
     default: return <LunchEgp l={l} />;
+  }
+}
+
+/* ================= ชุดเอกสารจัดจ้าง (ใช้คำว่า "จ้าง/ผู้รับจ้าง" ตามแบบของโรงเรียน) ================= */
+/** ตัดคำว่า "จ้างเหมา/จ้าง" หน้าชื่อรายการ เพื่อไม่ให้ประโยคซ้ำเป็น "จ้างเหมาจ้างเหมา..." */
+const bareWork = (n: string) => n.trim().replace(/^(จ้างเหมา|จ้าง)\s*/, "");
+const hireWork = (d: DocData) => {
+  const names = d.items.map((i) => bareWork(i.name)).filter(Boolean);
+  return names.length ? names.join(" และ ") : `บริการสำหรับ${projectLabel(d.project)}`;
+};
+const hireItemTitle = (n: string) => (/^จ้าง/.test(n.trim()) ? n.trim() : `จ้างเหมา${n.trim()}`);
+
+/* 1. รายงานขอจ้าง */
+function HireRequest({ d }: { d: DocData }) {
+  const amt = formatMoney(d.amount);
+  const text = thaiBahtText(d.amount);
+  const why = purposeText(d.purpose);
+  return (
+    <MemoOf d={d} subject={`รายงานขอจ้าง ${d.project}`} to={`ผู้อำนวยการ${d.school.name}`}>
+      <p className="indent">
+        ด้วย{d.school.name}มีความประสงค์จะจัดจ้างเหมา{hireWork(d)} จำนวน {d.items.length} รายการ เพื่อ{why}
+        {" "}ซึ่งได้รับอนุมัติเงินจากแผนงาน การจัดการศึกษาขั้นพื้นฐาน งาน/โครงการ {plan(d.project)} เป็นเงิน {amt} บาท ({text})
+        รายละเอียดปรากฏตามเอกสารแนบท้ายบันทึกข้อความนี้
+      </p>
+      <p className="indent">
+        งานพัสดุได้ตรวจสอบแล้วเห็นว่าสามารถดำเนินการจัดจ้างได้ตามที่เสนอ ทั้งนี้ เป็นไปตามพระราชบัญญัติการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ
+        พ.ศ. 2560 มาตรา 56 วรรคหนึ่ง (2) (ข) และระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560
+        ข้อ 22 ข้อ 25 (5) และข้อ 79 ประกอบกับกฎกระทรวงกำหนดวงเงินการจัดซื้อจัดจ้างพัสดุโดยวิธีเฉพาะเจาะจง
+        วงเงินการจัดซื้อจัดจ้างที่ไม่ทำข้อตกลงเป็นหนังสือ และวงเงินการจัดซื้อจัดจ้างในการแต่งตั้งผู้ตรวจรับพัสดุ พ.ศ. 2560
+        ข้อ 1 และข้อ 5 จึงขอรายงานขอจ้าง ดังนี้
+      </p>
+      <p className="item">1. เหตุผลและความจำเป็นที่ต้องจ้าง คือ {why}</p>
+      <p className="item">2. รายละเอียดของงานที่จะจ้าง ปรากฏตามเอกสารแนบท้ายบันทึกข้อความนี้</p>
+      <p className="item">3. ราคากลางของงานที่จะจ้าง เป็นเงิน {amt} บาท</p>
+      <p className="item">4. วงเงินที่จะขอจ้างครั้งนี้ เป็นเงิน {amt} บาท ({text})</p>
+      <p className="item">5. กำหนดเวลาที่ต้องการให้งานแล้วเสร็จ ภายใน {d.days} วัน นับถัดจากวันที่ลงนามในใบสั่งจ้าง</p>
+      <p className="item">
+        6. วิธีที่จะจ้าง จ้างโดยวิธีเฉพาะเจาะจง เนื่องจากเป็นการจัดจ้างที่มีการผลิต จำหน่าย หรือให้บริการทั่วไป
+        และมีวงเงินในการจัดจ้างครั้งหนึ่งไม่เกิน 500,000 บาท ตามที่กำหนดในกฎกระทรวง
+      </p>
+      <p className="item">7. หลักเกณฑ์การพิจารณาคัดเลือกข้อเสนอ โดยใช้เกณฑ์ราคา</p>
+      <p className="item">
+        8. ข้อเสนออื่น ๆ เห็นควรแต่งตั้ง {person(d.inspector)} ตำแหน่ง {dots(d.inspector.pos, "...............")} เป็นผู้ตรวจรับพัสดุ
+      </p>
+      <p className="indent">จึงเรียนมาเพื่อโปรดพิจารณา หากเห็นชอบโปรดดำเนินการ ดังนี้</p>
+      <Opt on>เห็นชอบในรายงานขอจ้างดังกล่าวข้างต้น</Opt>
+      <Opt on>อนุมัติแต่งตั้งผู้ตรวจรับพัสดุตามที่เสนอในข้อ 8</Opt>
+      <Sign aligned label="เจ้าหน้าที่" p={{ name: d.officer.name, pos: "" }} date={d.docDate} />
+      <Approve title="ความเห็นหัวหน้าเจ้าหน้าที่">
+        <Opt on>ตรวจสอบแล้ว เห็นควรดำเนินการตามเสนอ</Opt>
+        <Sign aligned label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.docDate} />
+      </Approve>
+      <Approve title="คำสั่งผู้อำนวยการ">
+        <Opt>เห็นชอบและอนุมัติ</Opt>
+        <Reason label="ไม่อนุมัติ เนื่องจาก" />
+        <Sign aligned label="" p={d.director} date={d.docDate} />
+      </Approve>
+    </MemoOf>
+  );
+}
+
+/* 2 และ 5. รายละเอียดแนบท้าย (งานจ้าง) */
+function HireAttachment({ d, withSign }: { d: DocData; withSign: boolean }) {
+  const blanks = Math.max(0, 10 - d.items.length);
+  const total = d.items.reduce((s, i) => s + i.qty * i.price, 0);
+  return (
+    <Page>
+      <p className="center"><b>รายละเอียดแนบท้ายบันทึกข้อความ ที่ {d.ref} ลงวันที่ {formatThaiDate(d.docDate)}</b></p>
+      <p className="center"><b>งานจ้างเหมา จำนวน {d.items.length} รายการ</b></p>
+      <p className="center"><b>{d.school.name} {d.school.area}</b></p>
+      <table className="doc-table">
+        <thead>
+          <tr>
+            <th rowSpan={2} style={{ width: "9%" }}>ลำดับที่</th>
+            <th rowSpan={2}>รายละเอียดของงานที่จะจ้าง</th>
+            <th rowSpan={2} style={{ width: "13%" }}>จำนวนหน่วย</th>
+            <th rowSpan={2} style={{ width: "24%" }}>
+              <span className="doc-th-opt"><Check />ราคามาตรฐาน</span>
+              <span className="doc-th-opt"><Check on />ราคาที่ได้มาจากการสืบจากท้องตลาด (หน่วยละ)</span>
+            </th>
+            <th colSpan={2}>จำนวนและวงเงินที่ขอจ้างครั้งนี้</th>
+          </tr>
+          <tr>
+            <th style={{ width: "11%" }}>หน่วยละ</th>
+            <th style={{ width: "13%" }}>จำนวนเงิน</th>
+          </tr>
+        </thead>
+        <tbody>
+          {d.items.map((it, i) => (
+            <tr key={i}>
+              <td className="center">{i + 1}</td>
+              <td>{hireItemTitle(it.name)}</td>
+              <td className="center">{it.qty} {it.unit}</td>
+              <td className="right">{formatMoney(it.price)}</td>
+              <td className="right">{formatMoney(it.price)}</td>
+              <td className="right">{formatMoney(it.qty * it.price)}</td>
+            </tr>
+          ))}
+          {Array.from({ length: blanks }).map((_, i) => (
+            <tr key={`b${i}`}><td>&nbsp;</td><td /><td /><td /><td /><td /></tr>
+          ))}
+          <tr>
+            <td colSpan={5}><b>รวมเป็นเงินทั้งสิ้น</b> ({thaiBahtText(total)})</td>
+            <td className="right"><b>{formatMoney(total)}</b></td>
+          </tr>
+        </tbody>
+      </table>
+      {withSign ? (
+        <div className="doc-sign-row">
+          <Sign label="เจ้าหน้าที่" p={{ name: d.officer.name, pos: "" }} date={d.docDate} />
+          <Sign label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.docDate} />
+        </div>
+      ) : null}
+    </Page>
+  );
+}
+
+/* 3. รายงานผลการพิจารณาและขออนุมัติสั่งจ้าง */
+function HireResult({ d }: { d: DocData }) {
+  const amt = formatMoney(d.amount);
+  const text = thaiBahtText(d.amount);
+  return (
+    <MemoOf d={d} subject="รายงานผลการพิจารณาและขออนุมัติสั่งจ้าง" to={`ผู้อำนวยการ${d.school.name}`}>
+      <p className="indent">
+        ตามที่ผู้อำนวยการ{d.school.name}ได้เห็นชอบรายงานขอจ้างเหมา{hireWork(d)} เป็นเงิน {amt} บาท ({text})
+        ตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 ข้อ 24 รายละเอียดปรากฏตามเอกสารแนบ นั้น
+      </p>
+      <p className="indent">
+        เจ้าหน้าที่ได้เจรจาต่อรองราคากับ {dots(d.vendor.name)} ซึ่งประกอบอาชีพรับจ้างหรือให้บริการดังกล่าวโดยตรง ปรากฏว่าผู้รับจ้างเสนอราคาเป็นเงิน {amt} บาท ({text})
+        จึงเห็นควรสั่งจ้างจากผู้รับจ้างรายดังกล่าว ทั้งนี้ เป็นไปตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 ข้อ 79
+      </p>
+      <p className="indent">จึงเรียนมาเพื่อโปรดทราบและพิจารณา หากเห็นชอบโปรดดำเนินการ ดังนี้</p>
+      <Opt on>
+        อนุมัติให้สั่งจ้างจาก {dots(d.vendor.name)} ในวงเงิน {amt} บาท ({text}) กำหนดแล้วเสร็จภายใน {d.days} วัน
+      </Opt>
+      <Opt on>ลงนามในใบสั่งจ้าง ดังเอกสารแนบ</Opt>
+      <Sign aligned label="เจ้าหน้าที่" p={{ name: d.officer.name, pos: "" }} date={d.docDate} />
+      <Approve title="ความเห็นหัวหน้าเจ้าหน้าที่">
+        <Opt on>ตรวจสอบแล้ว เห็นควรอนุมัติตามเสนอ</Opt>
+        <Sign aligned label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.docDate} />
+      </Approve>
+      <Approve title="คำสั่งผู้อำนวยการ">
+        <Opt>อนุมัติ</Opt>
+        <Opt>ลงนามแล้ว</Opt>
+        <Reason label="ไม่อนุมัติ เนื่องจาก" />
+        <Sign aligned label="" p={d.director} date={d.docDate} />
+      </Approve>
+    </MemoOf>
+  );
+}
+
+/* 4. ใบสั่งจ้าง */
+function HireOrder({ d }: { d: DocData }) {
+  const total = d.items.reduce((s, i) => s + i.qty * i.price, 0);
+  const net = d.vatIncluded ? Math.round((total / 1.07) * 100) / 100 : total;
+  const vat = d.vatIncluded ? Math.round((total - net) * 100) / 100 : 0;
+  return (
+    <Page tight>
+      <div className="doc-memo-head">
+        <img src="/doc-logo.jpg" alt="ตราครุฑ" className="doc-logo" />
+        <h1>ใบสั่งจ้าง</h1>
+      </div>
+      <div className="doc-two">
+        <div>
+          <p>ผู้รับจ้าง {d.vendor.name}</p>
+          <p>ที่อยู่ {d.vendor.address1}</p>
+          <p>{d.vendor.address2}</p>
+          <p>โทรศัพท์ {d.vendor.phone}</p>
+          <p>เลขประจำตัวผู้เสียภาษี {d.vendor.taxId}</p>
+          <p>เลขที่บัญชีเงินฝากธนาคาร .....................</p>
+          <p>ชื่อบัญชี .....................</p>
+          <p>ธนาคาร .....................</p>
+        </div>
+        <div>
+          <p>ใบสั่งจ้าง เลขที่ {d.ref}</p>
+          <p>วันที่ {formatThaiDate(d.docDate)}</p>
+          <p>{d.school.name}</p>
+          <p>ที่อยู่ {d.school.address1}</p>
+          <p>{d.school.address2}</p>
+          <p>โทรศัพท์ {d.school.phone}</p>
+        </div>
+      </div>
+      <p className="indent">
+        ตามที่ {d.vendor.name} ได้เสนอราคาตามใบเสนอราคาเลขที่ {dots(d.vendor.quoteNo)} ลงวันที่ {formatThaiDate(d.vendor.quoteDate) || ".........."}
+        {" "}ไว้ต่อ{d.school.name} และ{d.school.name}ได้ตกลงจ้างตามรายการดังต่อไปนี้ โดยการสั่งจ้างนี้อยู่ภายใต้เงื่อนไขดังต่อไปนี้
+      </p>
+      <table className="doc-table">
+        <thead>
+          <tr><th style={{ width: "8%" }}>ลำดับ</th><th>รายการจ้าง</th><th style={{ width: "10%" }}>จำนวน</th><th style={{ width: "10%" }}>หน่วย</th><th style={{ width: "15%" }}>ราคาต่อหน่วย (บาท)</th><th style={{ width: "15%" }}>จำนวนเงิน (บาท)</th></tr>
+        </thead>
+        <tbody>
+          {d.items.map((it, i) => (
+            <tr key={i}>
+              <td className="center">{i + 1}</td><td>{hireItemTitle(it.name)}</td><td className="center">{it.qty}</td><td className="center">{it.unit}</td>
+              <td className="right">{formatMoney(it.price)}</td><td className="right">{formatMoney(it.qty * it.price)}</td>
+            </tr>
+          ))}
+          <tr><td colSpan={5} className="right">รวมเป็นเงิน</td><td className="right">{formatMoney(net)}</td></tr>
+          <tr><td colSpan={5} className="right">ภาษีมูลค่าเพิ่ม</td><td className="right">{formatMoney(vat)}</td></tr>
+          <tr><td colSpan={4}>({thaiBahtText(total)})</td><td className="right"><b>รวมเป็นเงินทั้งสิ้น</b></td><td className="right"><b>{formatMoney(total)}</b></td></tr>
+        </tbody>
+      </table>
+      <p>1. กำหนดแล้วเสร็จภายใน {d.days} วัน นับถัดจากวันที่ผู้รับจ้างได้รับใบสั่งจ้าง</p>
+      <p>2. ครบกำหนดแล้วเสร็จวันที่ {formatThaiDate(d.dueDate)}</p>
+      <p>3. สถานที่ปฏิบัติงาน/ส่งมอบงาน ณ {d.school.name}</p>
+      <p>4. ระยะเวลารับประกัน (ถ้ามี) .....................</p>
+      <p>5. สงวนสิทธิ์ค่าปรับกรณีทำงานไม่แล้วเสร็จตามกำหนด โดยคิดค่าปรับเป็นรายวันในอัตราร้อยละ 0.10 ของราคางานจ้างที่ยังไม่ได้รับมอบ</p>
+      <p>6. {d.school.name}สงวนสิทธิ์ที่จะไม่รับมอบ หากปรากฏว่างานที่ทำมีลักษณะไม่ตรงตามรายการที่ระบุไว้ในใบสั่งจ้าง</p>
+      <div className="doc-sign-row">
+        <Sign label="ผู้สั่งจ้าง" p={d.director} date={d.docDate} />
+        <Sign label="ผู้รับใบสั่งจ้าง" p={{ name: d.vendor.repName || "...................", pos: d.vendor.repPos }} date={d.docDate} />
+      </div>
+    </Page>
+  );
+}
+
+/* 6. ใบตรวจรับงานจ้าง */
+function HireInspection({ d }: { d: DocData }) {
+  const amt = formatMoney(d.amount);
+  const text = thaiBahtText(d.amount);
+  const what = hireWork(d);
+  return (
+    <Page>
+      <h1 className="center">ใบตรวจรับงานจ้าง</h1>
+      <p className="center">ตามระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 ข้อ 175</p>
+      <p className="right">เลขที่ {d.ref}</p>
+      <p className="right">เขียนที่ {d.school.name}</p>
+      <p className="right">วันที่ {formatThaiDate(d.inspectDate)}</p>
+      <p className="indent">
+        ตามที่{d.school.name}ได้จัดจ้างเหมา{what} จาก {d.vendor.name} ตามใบสั่งจ้างเลขที่ {d.ref}
+        {" "}ลงวันที่ {formatThaiDate(d.docDate)} ครบกำหนดแล้วเสร็จวันที่ {formatThaiDate(d.dueDate)}
+      </p>
+      <p className="indent">
+        บัดนี้ ผู้รับจ้างได้ส่งมอบงานจ้าง{what} ตามหนังสือส่งมอบงานของผู้รับจ้างเลขที่ {dots(d.vendor.deliveryNoteNo)} ลงวันที่ {formatThaiDate(d.inspectDate)}
+      </p>
+      <p className="indent">การจ้างรายนี้ไม่มีการสั่งแก้ไขเปลี่ยนแปลง</p>
+      <p className="indent">
+        ผู้ตรวจรับพัสดุได้ตรวจรับงานจ้างเมื่อวันที่ {formatThaiDate(d.inspectDate)} แล้ว ปรากฏว่าถูกต้องครบถ้วนตามใบสั่งจ้างทุกประการ
+        {" "}โดยไม่มีการส่งมอบงานเกินกำหนด จึงไม่มีค่าปรับ (ค่าปรับ - บาท) ผู้รับจ้างจึงควรได้รับเงินเป็นจำนวน {amt} บาท ({text}) ตามใบสั่งจ้างเลขที่ {d.ref}
+        {" "}จึงออกหนังสือสำคัญฉบับนี้ไว้ ณ วันที่ {formatThaiDate(d.inspectDate)}
+      </p>
+      <p className="indent">
+        จึงขอเสนอรายงานต่อผู้อำนวยการ{d.school.name} เพื่อโปรดทราบ ตามข้อ 175 (4) แห่งระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560
+      </p>
+      <Sign label="ผู้ตรวจรับพัสดุ" p={d.inspector} date={d.inspectDate} />
+      <p className="doc-to"><b>เรียน</b> ผู้อำนวยการ{d.school.name}</p>
+      <p className="indent">
+        เจ้าหน้าที่พัสดุได้ตรวจสอบแล้วเห็นว่า ผู้ตรวจรับพัสดุได้ตรวจรับงานจ้างถูกต้องและรับมอบงานดังกล่าวแล้ว จึงเห็นควรจ่ายเงินให้แก่ผู้รับจ้าง
+        เป็นจำนวนเงิน {amt} บาท ({text}) ทั้งนี้ ภาษีมูลค่าเพิ่ม - บาท มูลค่างานจ้าง - บาท หักภาษี ณ ที่จ่าย - บาท คงเหลือจ่ายจริง - บาท
+      </p>
+      <div className="doc-sign-row">
+        <Sign label="เจ้าหน้าที่" p={{ name: d.officer.name, pos: "" }} date={d.inspectDate} />
+        <Sign label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.inspectDate} />
+      </div>
+      <Approve title="คำสั่งผู้อำนวยการ">
+        <Opt>ทราบการตรวจรับงานจ้าง</Opt>
+        <Opt>อนุมัติให้จ่ายเงินได้</Opt>
+        <Sign label="" p={d.director} date={d.inspectDate} />
+      </Approve>
+    </Page>
+  );
+}
+
+/* 7. บันทึกข้อความส่งเบิกเงิน (ตามแบบ "จ้างเหมา... ส่งเบิกเงิน" ของโรงเรียน) */
+function HireDisburseMemo({ d }: { d: DocData }) {
+  const amt = formatMoney(d.amount);
+  const text = thaiBahtText(d.amount);
+  return (
+    <Memo school={schoolLine(d.school)} no={d.ref} date={d.inspectDate} subject="ส่งเบิกเงิน" to={`ผู้อำนวยการ${d.school.name}`}>
+      <p className="indent">
+        ฝ่ายพัสดุ ขอส่งเอกสารเพื่อเบิกจ่ายเงิน ตามที่ {d.school.name} ได้จ้างเหมา{hireWork(d)} ใน{d.project}
+        {" "}โดยวิธีเฉพาะเจาะจงกับ{dots(d.vendor.name, "...................")} เป็นเงินทั้งสิ้น {amt} บาท ({text})
+        {d.vatIncluded ? " ซึ่งได้เป็นราคารวมภาษีมูลค่าเพิ่มแล้ว" : ""} ตามใบสั่งจ้าง เลขที่ {d.ref} ลงวันที่ {formatThaiDate(d.docDate)} นั้น
+      </p>
+      <p className="indent">จึงเรียนมาเพื่อโปรดดำเนินการเบิกจ่ายเงินให้ต่อไป</p>
+      <Sign aligned label="เจ้าหน้าที่" p={{ name: d.officer.name, pos: "" }} date={d.inspectDate} />
+      <Sign aligned label="หัวหน้าเจ้าหน้าที่" p={{ name: d.head.name, pos: "" }} date={d.inspectDate} />
+      <Approve title="คำสั่งผู้อำนวยการ">
+        <Opt>เห็นชอบ</Opt>
+        <Opt>อนุมัติ</Opt>
+        <Sign aligned label="" p={d.director} date={d.inspectDate} />
+      </Approve>
+    </Memo>
+  );
+}
+
+/* 8. ใบสำคัญรับเงิน */
+function HireReceipt({ d }: { d: DocData }) {
+  const total = d.items.reduce((s, i) => s + i.qty * i.price, 0) || d.amount;
+  const split = (n: number) => { const baht = Math.floor(n + 1e-9); return { baht, satang: Math.round((n - baht) * 100) }; };
+  const t = split(total);
+  const addr = [d.vendor.address1, d.vendor.address2].filter(Boolean).join(" ");
+  return (
+    <Page>
+      <p className="right">{d.ref}</p>
+      <h1 className="center">ใบสำคัญรับเงิน</h1>
+      <p className="right">{d.school.name}</p>
+      <p className="right">วันที่ {formatThaiDate(d.inspectDate)}</p>
+      <p className="indent">
+        ข้าพเจ้า {dots(d.vendor.name, "...................")} บ้านเลขที่ {dots(addr, "...................")} ได้รับเงินจาก {d.school.name} ดังมีรายการต่อไปนี้
+      </p>
+      <table className="doc-table lunch-rc">
+        <colgroup><col style={{ width: "12mm" }} /><col /><col style={{ width: "26mm" }} /><col style={{ width: "19mm" }} /><col style={{ width: "22mm" }} /></colgroup>
+        <thead>
+          <tr><th rowSpan={2}>ที่</th><th rowSpan={2}>รายการ</th><th colSpan={2}>จำนวนเงิน</th><th rowSpan={2}>หมายเหตุ</th></tr>
+          <tr><th>บาท</th><th>สตางค์</th></tr>
+        </thead>
+        <tbody>
+          {d.items.map((it, i) => {
+            const a = split(it.qty * it.price);
+            return (
+              <tr key={i}>
+                <td className="center">{i + 1}</td>
+                <td>{hireItemTitle(it.name)} จำนวน {it.qty} {it.unit} {it.price ? `หน่วยละ ${formatMoney(it.price)} บาท` : ""}</td>
+                <td className="right">{a.baht.toLocaleString("th-TH")}</td>
+                <td className="center">{a.satang ? String(a.satang).padStart(2, "0") : "-"}</td>
+                <td />
+              </tr>
+            );
+          })}
+          <tr><td style={{ height: `${Math.max(8, 60 - d.items.length * 12)}mm` }} /><td /><td /><td /><td /></tr>
+          <tr className="doc-total">
+            <td colSpan={2} className="center"><b>รวม</b></td>
+            <td className="right"><b>{t.baht.toLocaleString("th-TH")}</b></td>
+            <td className="center"><b>{t.satang ? String(t.satang).padStart(2, "0") : "-"}</b></td>
+            <td />
+          </tr>
+        </tbody>
+      </table>
+      <p className="center" style={{ marginTop: "2mm" }}>({thaiBahtText(total)})</p>
+      <Sign aligned label="ผู้รับเงิน" p={{ name: d.vendor.name, pos: "" }} />
+      <Sign aligned label="ผู้จ่ายเงิน" p={d.payer ?? { name: "", pos: "" }} />
+    </Page>
+  );
+}
+
+export const hireTitles = [
+  "รายงานขอจ้าง",
+  "รายละเอียดแนบท้าย",
+  "รายงานผลการพิจารณา",
+  "ใบสั่งจ้าง",
+  "รายละเอียดแนบท้าย (แนบใบสั่งจ้าง)",
+  "ใบตรวจรับงานจ้าง",
+  "บันทึกข้อความส่งเบิกเงิน",
+  "ใบสำคัญรับเงิน",
+] as const;
+
+export function renderHireDocument(index: number, d: DocData) {
+  switch (index) {
+    case 0: return <HireRequest d={d} />;
+    case 1: return <HireAttachment d={d} withSign />;
+    case 2: return <HireResult d={d} />;
+    case 3: return <HireOrder d={d} />;
+    case 4: return <HireAttachment d={d} withSign={false} />;
+    case 5: return <HireInspection d={d} />;
+    case 6: return <HireDisburseMemo d={d} />;
+    default: return <HireReceipt d={d} />;
   }
 }
 
