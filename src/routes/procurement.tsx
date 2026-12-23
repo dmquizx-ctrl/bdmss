@@ -83,6 +83,8 @@ type Job = {
   inspector: Person;
   requester: Person;
   done: boolean;
+  /** งานจัดจ้าง: แนบใบสำคัญรับเงินในชุดเอกสารหรือไม่ (ไม่ระบุ = แนบ) */
+  attachReceipt?: boolean;
 };
 type Settings = {
   school: DocData["school"];
@@ -487,7 +489,7 @@ function ProcurementPage() {
     };
     // วันที่ทำเอกสาร: ปกติยึดวันที่เบิกจากทะเบียนคู่จ่าย แต่ถ้าเจ้าหน้าที่แก้เอง (เช่น ต้องขอก่อนวันเบิก) ใช้ค่าที่แก้
     // รายการสินค้าที่ยังว่าง (เคยเปิดไว้แต่ไม่ได้กรอก) ให้เติมอัตโนมัติ
-    const job: Job = { ...baseJob, docDate: baseJob.docDateManual && baseJob.docDate ? baseJob.docDate : entry.date || baseJob.docDate, items: isBlankItems(baseJob.items) ? autoItems : baseJob.items };
+    const job: Job = { ...baseJob, attachReceipt: baseJob.attachReceipt ?? true, docDate: baseJob.docDateManual && baseJob.docDate ? baseJob.docDate : entry.date || baseJob.docDate, items: isBlankItems(baseJob.items) ? autoItems : baseJob.items };
     const update = (patch: Partial<Job>) => setJobs((all) => ({ ...all, [entry.ref]: { ...job, ...patch } }));
     return (
       <AppShell>
@@ -744,7 +746,8 @@ function Editor({
   const usable = job.items.filter((i) => i.name.trim());
   // ชุดเอกสารและคำเรียกตามประเภท: จัดซื้อ = ผู้ขาย/สินค้า · จัดจ้าง = ผู้รับจ้าง/งานจ้าง
   const isHire = kind === "hire";
-  const docTitles: readonly string[] = isHire ? hireTitles : documentTitles;
+  // งานจัดจ้าง: ใบสำคัญรับเงินเป็นใบสุดท้าย แนบเมื่อติ๊กเท่านั้น
+  const docTitles: readonly string[] = isHire ? (job.attachReceipt === false ? hireTitles.slice(0, -1) : hireTitles) : documentTitles;
   const renderDoc = isHire ? renderHireDocument : renderDocument;
   const W = isHire
     ? { party: "ผู้รับจ้าง", partyShop: "ผู้รับจ้าง", itemsTitle: "รายการงานจ้าง", itemName: "ชื่องานจ้าง", deliver: "แล้วเสร็จภายใน (วัน)", note: "หนังสือส่งมอบงานเลขที่", oneItem: `จ้างเหมาบริการสำหรับ${projectLabel(job.project)}` }
@@ -903,6 +906,12 @@ function Editor({
           <option value="">พิมพ์ทีละใบ...</option>
           {docTitles.map((t, i) => <option key={i} value={i}>{i + 1}. {t}</option>)}
         </select>
+        {isHire ? (
+          <label className="flex cursor-pointer items-center gap-2 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-900">
+            <input type="checkbox" className="size-4" checked={job.attachReceipt !== false} onChange={(e) => update({ attachReceipt: e.target.checked })} />
+            แนบใบสำคัญรับเงิน
+          </label>
+        ) : null}
         <span className="text-sm text-muted-foreground">{blocked ? `⚠ ${blocked}` : "พร้อมพิมพ์ — เลือกเครื่องพิมพ์ในหน้าต่างที่ขึ้นมา (กระดาษ A4, ขอบกระดาษ: ค่าเริ่มต้น, ปิดส่วนหัว/ท้ายกระดาษ)"}</span>
       </div>
 
