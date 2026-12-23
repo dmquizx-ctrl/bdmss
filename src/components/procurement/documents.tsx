@@ -1390,52 +1390,98 @@ function HireDisburseMemo({ d }: { d: DocData }) {
   );
 }
 
-/* 8. ใบสำคัญรับเงิน */
+/* 8. ใบสำคัญรับเงิน (แบบพิมพ์ของโรงเรียน — แนบเมื่อติ๊ก "แนบใบสำคัญรับเงิน") */
+/** แยกที่อยู่ภาษาไทยเป็นช่องตามแบบฟอร์ม: บ้านเลขที่ หมู่ ตำบล อำเภอ จังหวัด (แยกไม่ได้ → ใส่ทั้งข้อความในช่องบ้านเลขที่) */
+function splitThaiAddress(a1: string, a2: string) {
+  const t = [a1, a2].filter(Boolean).join(" ").trim();
+  const pick = (re: RegExp) => re.exec(t)?.[1]?.trim() ?? "";
+  const house = pick(/^\s*(?:บ้านเลขที่\s*)?([\d๐-๙][\d๐-๙/-]*)/);
+  const moo = pick(/(?:หมู่ที่|หมู่|ม\.)\s*([\d๐-๙]+)/);
+  const tambon = pick(/(?:ตำบล|ต\.)\s*(\S+)/);
+  const amphoe = pick(/(?:อำเภอ|อ\.)\s*(\S+)/);
+  const province = pick(/(?:จังหวัด|จ\.)\s*([^\s\d]+)/);
+  if (!house && !tambon && !amphoe && !province) return { house: t, moo: "", tambon: "", amphoe: "", province: "" };
+  return { house, moo, tambon, amphoe, province };
+}
+
 function HireReceipt({ d }: { d: DocData }) {
   const total = d.items.reduce((s, i) => s + i.qty * i.price, 0) || d.amount;
   const split = (n: number) => { const baht = Math.floor(n + 1e-9); return { baht, satang: Math.round((n - baht) * 100) }; };
   const t = split(total);
-  const addr = [d.vendor.address1, d.vendor.address2].filter(Boolean).join(" ");
+  const a = splitThaiAddress(d.vendor.address1, d.vendor.address2);
+  const dp = dateParts(d.inspectDate);
+  const LINE = "1px dotted #444";
+  const INK = "#1f3a5f";
+  const fld = (v: string, extra?: CSSProperties): ReactNode => (
+    <span style={{ borderBottom: LINE, minHeight: "6.4mm", padding: "0 2mm", ...extra }}>{v || "\u00a0"}</span>
+  );
+  const row: CSSProperties = { display: "flex", alignItems: "flex-end", gap: "2mm", marginTop: "1.6mm" };
+  const cell: CSSProperties = { borderRight: `1px solid ${INK}`, borderBottom: "1px dashed #8a9bb0", height: "8mm", padding: "0 1.5mm", verticalAlign: "middle" };
+  const head: CSSProperties = { background: "#e6edf5", border: `1px solid ${INK}`, padding: "1mm", textAlign: "center", fontWeight: 700 };
+  const rows = Math.max(12, d.items.length);
   return (
     <Page>
-      <p className="right">{d.ref}</p>
-      <h1 className="center">ใบสำคัญรับเงิน</h1>
-      <p className="right">{d.school.name}</p>
-      <p className="right">วันที่ {formatThaiDate(d.inspectDate)}</p>
-      <p className="indent">
-        ข้าพเจ้า {dots(d.vendor.name, "...................")} บ้านเลขที่ {dots(addr, "...................")} ได้รับเงินจาก {d.school.name} ดังมีรายการต่อไปนี้
-      </p>
-      <table className="doc-table lunch-rc">
-        <colgroup><col style={{ width: "12mm" }} /><col /><col style={{ width: "26mm" }} /><col style={{ width: "19mm" }} /><col style={{ width: "22mm" }} /></colgroup>
+      <h1 className="center" style={{ borderBottom: `1px solid ${INK}`, paddingBottom: "2mm" }}>ใบสำคัญรับเงิน</h1>
+      <div style={{ ...row, justifyContent: "flex-end", marginTop: "4mm" }}>
+        <span>วันที่</span>{fld(dp.day, { width: "16mm", textAlign: "center" })}
+        <span>เดือน</span>{fld(dp.month, { width: "34mm", textAlign: "center" })}
+        <span>พ.ศ.</span>{fld(dp.year, { width: "24mm", textAlign: "center" })}
+      </div>
+      <div style={row}><span>ข้าพเจ้า</span>{fld(d.vendor.name, { flex: 1 })}</div>
+      <div style={row}>
+        <span>บ้านเลขที่</span>{fld(a.house, { width: a.moo || a.tambon ? "28mm" : undefined, flex: a.moo || a.tambon ? undefined : 1 })}
+        <span>หมู่</span>{fld(a.moo, { width: "16mm", textAlign: "center" })}
+        <span>ตำบล</span>{fld(a.tambon, { flex: 1 })}
+      </div>
+      <div style={row}>
+        <span>อำเภอ</span>{fld(a.amphoe, { width: "55mm" })}
+        <span>จังหวัด</span>{fld(a.province, { flex: 1 })}
+      </div>
+      <div style={row}><span>ได้รับเงินจาก</span>{fld(d.school.name, { flex: 1 })}<span>ดังรายการต่อไปนี้</span></div>
+      <table style={{ width: "100%", borderCollapse: "collapse", marginTop: "5mm", border: `1px solid ${INK}` }}>
+        <colgroup><col /><col style={{ width: "30mm" }} /><col style={{ width: "22mm" }} /></colgroup>
         <thead>
-          <tr><th rowSpan={2}>ที่</th><th rowSpan={2}>รายการ</th><th colSpan={2}>จำนวนเงิน</th><th rowSpan={2}>หมายเหตุ</th></tr>
-          <tr><th>บาท</th><th>สตางค์</th></tr>
+          <tr><th rowSpan={2} style={head}>รายการ</th><th colSpan={2} style={head}>จำนวนเงิน</th></tr>
+          <tr><th style={head}>บาท</th><th style={head}>สตางค์</th></tr>
         </thead>
         <tbody>
-          {d.items.map((it, i) => {
-            const a = split(it.qty * it.price);
+          {Array.from({ length: rows }).map((_, i) => {
+            const it = d.items[i];
+            const amt = it ? split(it.qty * it.price) : null;
             return (
               <tr key={i}>
-                <td className="center">{i + 1}</td>
-                <td>{hireItemTitle(it.name)} จำนวน {it.qty} {it.unit} {it.price ? `หน่วยละ ${formatMoney(it.price)} บาท` : ""}</td>
-                <td className="right">{a.baht.toLocaleString("th-TH")}</td>
-                <td className="center">{a.satang ? String(a.satang).padStart(2, "0") : "-"}</td>
-                <td />
+                <td style={cell}>{it ? `${hireItemTitle(it.name)} จำนวน ${it.qty} ${it.unit}${it.price ? ` หน่วยละ ${formatMoney(it.price)} บาท` : ""}` : "\u00a0"}</td>
+                <td style={{ ...cell, textAlign: "right" }}>{amt ? amt.baht.toLocaleString("th-TH") : ""}</td>
+                <td style={{ ...cell, textAlign: "center", borderRight: "none" }}>{amt ? (amt.satang ? String(amt.satang).padStart(2, "0") : "-") : ""}</td>
               </tr>
             );
           })}
-          <tr><td style={{ height: `${Math.max(8, 60 - d.items.length * 12)}mm` }} /><td /><td /><td /><td /></tr>
-          <tr className="doc-total">
-            <td colSpan={2} className="center"><b>รวม</b></td>
-            <td className="right"><b>{t.baht.toLocaleString("th-TH")}</b></td>
-            <td className="center"><b>{t.satang ? String(t.satang).padStart(2, "0") : "-"}</b></td>
-            <td />
+          <tr style={{ background: "#e6edf5" }}>
+            <td style={{ ...cell, textAlign: "right", fontWeight: 700, borderBottom: "none", borderTop: `1px solid ${INK}` }}>รวม</td>
+            <td style={{ ...cell, textAlign: "right", fontWeight: 700, borderBottom: "none", borderTop: `1px solid ${INK}` }}>{t.baht.toLocaleString("th-TH")}</td>
+            <td style={{ ...cell, textAlign: "center", fontWeight: 700, borderRight: "none", borderBottom: "none", borderTop: `1px solid ${INK}` }}>{t.satang ? String(t.satang).padStart(2, "0") : "-"}</td>
           </tr>
         </tbody>
       </table>
-      <p className="center" style={{ marginTop: "2mm" }}>({thaiBahtText(total)})</p>
-      <Sign aligned label="ผู้รับเงิน" p={{ name: d.vendor.name, pos: "" }} />
-      <Sign aligned label="ผู้จ่ายเงิน" p={d.payer ?? { name: "", pos: "" }} />
+      <div style={{ display: "flex", alignItems: "center", gap: "4mm", marginTop: "5mm" }}>
+        <b>จำนวนเงิน (ตัวอักษร)</b>
+        <span style={{ flex: 1, background: "#eef2f7", borderBottom: `1px solid ${INK}`, padding: "1.5mm 3mm", minHeight: "8mm" }}>{thaiBahtText(total)}</span>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: "6mm", marginTop: "16mm", textAlign: "center" }}>
+        <div style={{ flex: 1 }}>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: "1mm" }}>
+            <span>(ลงชื่อ)</span><span style={{ flex: 1, borderBottom: LINE, minHeight: "6mm" }} /><span>ผู้รับเงิน</span>
+          </div>
+          <div>( {d.vendor.name || "..........................................................."} )</div>
+        </div>
+        <div style={{ flex: 1 }}>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: "1mm" }}>
+            <span>(ลงชื่อ)</span><span style={{ flex: 1, borderBottom: LINE, minHeight: "6mm" }} /><span>ผู้จ่ายเงิน</span>
+          </div>
+          <div>( {d.payer?.name || "..........................................................."} )</div>
+          {d.payer?.pos ? <div>{d.payer.pos}{d.school.name}</div> : null}
+        </div>
+      </div>
     </Page>
   );
 }
