@@ -83,6 +83,7 @@ async function fetchBudgetRequests(fiscalYear: number): Promise<{ requests: Budg
     requests: rows.map((r) => ({
       type: typeOf(r),
       requestNo: str(r["request_no"]),
+      status: str(r["status"]),
       travel: travelOf(r),
       disbursement: disbursementOf(r),
       id: String(r["id"] ?? ""),

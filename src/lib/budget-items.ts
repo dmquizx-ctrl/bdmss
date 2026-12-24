@@ -6,6 +6,8 @@ export type BudgetRequest = {
   type?: string;
   /** เลขคำขอในระบบงบประมาณ เช่น ดม016/2570 */
   requestNo?: string;
+  /** สถานะคำขอในระบบงบประมาณ: draft / submitted / approved / rejected / cancelled (ไม่มี = ระบบงบประมาณรุ่นเก่าไม่ส่งมา) */
+  status?: string;
   /** ข้อมูลคำขอไปราชการ (มีเฉพาะประเภทไปราชการ) */
   travel?: TravelRequest;
   /** ยอด/วันที่เบิกจริงที่บันทึกไว้ในระบบงบประมาณ (ไม่มี = ยังไม่ได้บันทึกยอดเบิก) */

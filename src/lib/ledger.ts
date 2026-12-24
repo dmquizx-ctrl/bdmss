@@ -12,6 +12,9 @@ export type LedgerEntry = {
   typeText: string; // ค่าในคอลัมน์ประเภท (ถ้ามี) ใช้ช่วยเดาจัดซื้อ/จัดจ้าง
   account?: string; // เลขที่บัญชีธนาคาร (ถ้าทะเบียนมีคอลัมน์นี้)
   bank?: string; // ชื่อธนาคาร (ถ้ามี)
+  /** true = ยังไม่มีเลข บค (สร้างจากคำขอในระบบงบประมาณ) · ref ในกรณีนี้คือเลขคำขอ ดม…/ปี */
+  pending?: boolean;
+  requestNo?: string;
 };
 
 type Row = Record<string, unknown>;
