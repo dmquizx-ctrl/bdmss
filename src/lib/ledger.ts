@@ -65,19 +65,24 @@ function isExpense(value: unknown): boolean {
 }
 
 /** แปลงแถวดิบ (จากฐานข้อมูลหรือ CSV) เป็นรายการจ่ายที่ระบบพัสดุใช้ — เอาเฉพาะรายจ่าย */
+/** แถวในทะเบียนที่ระบบไม่นำมาแสดง พร้อมเหตุผล (ใช้ไล่ดูว่าทำไมรายการหนึ่งไม่ขึ้น) */
+export type LedgerSkip = { ref: string; date: string; description: string; amount: string; typeText: string; reason: string };
+
 export type LedgerAnalysis = {
   entries: LedgerEntry[];
+  skipped: LedgerSkip[];
   rawCount: number;
   columns: string[];
   sample: Row | null;
 };
 
 export function analyzeLedgerRows(rows: Row[]): LedgerAnalysis {
-  const entries = mapLedgerRows(rows);
-  return { entries, rawCount: rows.length, columns: rows[0] ? Object.keys(rows[0]) : [], sample: rows[0] ?? null };
+  const skipped: LedgerSkip[] = [];
+  const entries = mapLedgerRows(rows, skipped);
+  return { entries, skipped, rawCount: rows.length, columns: rows[0] ? Object.keys(rows[0]) : [], sample: rows[0] ?? null };
 }
 
-export function mapLedgerRows(rows: Row[]): LedgerEntry[] {
+export function mapLedgerRows(rows: Row[], skippedOut?: LedgerSkip[]): LedgerEntry[] {
   if (!rows.length) return [];
   const keys = Object.keys(rows[0]);
   const k = {
@@ -96,10 +101,19 @@ export function mapLedgerRows(rows: Row[]): LedgerEntry[] {
   }
   const out: LedgerEntry[] = [];
   for (const r of rows) {
-    if (k.type && !isExpense(r[k.type])) continue;
+    const skip = (reason: string) => skippedOut?.push({
+      ref: String(r[k.ref!] ?? "").trim(),
+      date: k.date ? toIso(r[k.date]) : "",
+      description: k.description ? String(r[k.description] ?? "").trim() : "",
+      amount: String(r[k.amount!] ?? ""),
+      typeText: k.type ? String(r[k.type] ?? "").trim() : "",
+      reason,
+    });
+    if (k.type && !isExpense(r[k.type])) { skip(`ถูกนับเป็นรายรับ (คอลัมน์ประเภทมีคำว่า “${String(r[k.type] ?? "").trim()}”)`); continue; }
     const ref = String(r[k.ref] ?? "").trim();
     const amount = Number(String(r[k.amount] ?? "0").replace(/,/g, ""));
-    if (!ref || !Number.isFinite(amount) || amount <= 0) continue;
+    if (!ref) { skip("ไม่มีเลข บค"); continue; }
+    if (!Number.isFinite(amount) || amount <= 0) { skip("จำนวนเงินเป็น 0 หรือไม่ถูกต้อง"); continue; }
     out.push({
       ref,
       date: k.date ? toIso(r[k.date]) : "",
