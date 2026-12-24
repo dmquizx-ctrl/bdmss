@@ -1404,12 +1404,16 @@ function splitThaiAddress(a1: string, a2: string) {
   return { house, moo, tambon, amphoe, province };
 }
 
-function HireReceipt({ d }: { d: DocData }) {
-  const total = d.items.reduce((s, i) => s + i.qty * i.price, 0) || d.amount;
+type ReceiptRow = { text: ReactNode; amount: number };
+/** ใบสำคัญรับเงินตามแบบพิมพ์ของโรงเรียน (ใช้ทั้งชุดจัดจ้างและอาหารกลางวัน) */
+function ReceiptForm({ name, address1, address2, date, rows, total, school, payer }: {
+  name: string; address1: string; address2: string; date: string; rows: ReceiptRow[]; total: number;
+  school: DocData["school"]; payer?: Person;
+}) {
   const split = (n: number) => { const baht = Math.floor(n + 1e-9); return { baht, satang: Math.round((n - baht) * 100) }; };
   const t = split(total);
-  const a = splitThaiAddress(d.vendor.address1, d.vendor.address2);
-  const dp = dateParts(d.inspectDate);
+  const a = splitThaiAddress(address1, address2);
+  const dp = dateParts(date);
   const LINE = "1px dotted #444";
   const INK = "#1f3a5f";
   const fld = (v: string, extra?: CSSProperties): ReactNode => (
@@ -1418,7 +1422,7 @@ function HireReceipt({ d }: { d: DocData }) {
   const row: CSSProperties = { display: "flex", alignItems: "flex-end", gap: "2mm", marginTop: "1.6mm" };
   const cell: CSSProperties = { borderRight: `1px solid ${INK}`, borderBottom: "1px dashed #8a9bb0", height: "8mm", padding: "0 1.5mm", verticalAlign: "middle" };
   const head: CSSProperties = { background: "#e6edf5", border: `1px solid ${INK}`, padding: "1mm", textAlign: "center", fontWeight: 700 };
-  const rows = Math.max(12, d.items.length);
+  const nRows = Math.max(12, rows.length);
   return (
     <Page>
       <h1 className="center" style={{ borderBottom: `1px solid ${INK}`, paddingBottom: "2mm" }}>ใบสำคัญรับเงิน</h1>
@@ -1427,7 +1431,7 @@ function HireReceipt({ d }: { d: DocData }) {
         <span>เดือน</span>{fld(dp.month, { width: "34mm", textAlign: "center" })}
         <span>พ.ศ.</span>{fld(dp.year, { width: "24mm", textAlign: "center" })}
       </div>
-      <div style={row}><span>ข้าพเจ้า</span>{fld(d.vendor.name, { flex: 1 })}</div>
+      <div style={row}><span>ข้าพเจ้า</span>{fld(name, { flex: 1 })}</div>
       <div style={row}>
         <span>บ้านเลขที่</span>{fld(a.house, { width: a.moo || a.tambon ? "28mm" : undefined, flex: a.moo || a.tambon ? undefined : 1 })}
         <span>หมู่</span>{fld(a.moo, { width: "16mm", textAlign: "center" })}
@@ -1437,7 +1441,7 @@ function HireReceipt({ d }: { d: DocData }) {
         <span>อำเภอ</span>{fld(a.amphoe, { width: "55mm" })}
         <span>จังหวัด</span>{fld(a.province, { flex: 1 })}
       </div>
-      <div style={row}><span>ได้รับเงินจาก</span>{fld(d.school.name, { flex: 1 })}<span>ดังรายการต่อไปนี้</span></div>
+      <div style={row}><span>ได้รับเงินจาก</span>{fld(school.name, { flex: 1 })}<span>ดังรายการต่อไปนี้</span></div>
       <table style={{ width: "100%", borderCollapse: "collapse", marginTop: "5mm", border: `1px solid ${INK}` }}>
         <colgroup><col /><col style={{ width: "30mm" }} /><col style={{ width: "22mm" }} /></colgroup>
         <thead>
@@ -1445,14 +1449,14 @@ function HireReceipt({ d }: { d: DocData }) {
           <tr><th style={head}>บาท</th><th style={head}>สตางค์</th></tr>
         </thead>
         <tbody>
-          {Array.from({ length: rows }).map((_, i) => {
-            const it = d.items[i];
-            const amt = it ? split(it.qty * it.price) : null;
+          {Array.from({ length: nRows }).map((_, i) => {
+            const r = rows[i];
+            const amt = r ? split(r.amount) : null;
             return (
               <tr key={i}>
-                <td style={cell}>{it ? `${hireItemTitle(it.name)} จำนวน ${it.qty} ${it.unit}${it.price ? ` หน่วยละ ${formatMoney(it.price)} บาท` : ""}` : "\u00a0"}</td>
-                <td style={{ ...cell, textAlign: "right" }}>{amt ? amt.baht.toLocaleString("th-TH") : ""}</td>
-                <td style={{ ...cell, textAlign: "center", borderRight: "none" }}>{amt ? (amt.satang ? String(amt.satang).padStart(2, "0") : "-") : ""}</td>
+                <td style={{ ...cell, ...(r && typeof r.text !== "string" ? { height: "auto", padding: "1mm 1.5mm" } : {}) }}>{r ? r.text : "\u00a0"}</td>
+                <td style={{ ...cell, textAlign: "right", ...(r && typeof r.text !== "string" ? { verticalAlign: "top" } : {}) }}>{amt ? amt.baht.toLocaleString("th-TH") : ""}</td>
+                <td style={{ ...cell, textAlign: "center", borderRight: "none", ...(r && typeof r.text !== "string" ? { verticalAlign: "top" } : {}) }}>{amt ? (amt.satang ? String(amt.satang).padStart(2, "0") : "-") : ""}</td>
               </tr>
             );
           })}
@@ -1472,17 +1476,28 @@ function HireReceipt({ d }: { d: DocData }) {
           <div style={{ display: "flex", alignItems: "flex-end", gap: "1mm" }}>
             <span>(ลงชื่อ)</span><span style={{ flex: 1, borderBottom: LINE, minHeight: "6mm" }} /><span>ผู้รับเงิน</span>
           </div>
-          <div>( {d.vendor.name || "..........................................................."} )</div>
+          <div>( {name || "..........................................................."} )</div>
         </div>
         <div style={{ flex: 1 }}>
           <div style={{ display: "flex", alignItems: "flex-end", gap: "1mm" }}>
             <span>(ลงชื่อ)</span><span style={{ flex: 1, borderBottom: LINE, minHeight: "6mm" }} /><span>ผู้จ่ายเงิน</span>
           </div>
-          <div>( {d.payer?.name || "..........................................................."} )</div>
-          {d.payer?.pos ? <div>{d.payer.pos}{d.school.name}</div> : null}
+          <div>( {payer?.name || "..........................................................."} )</div>
+          {payer?.pos ? <div>{payer.pos}{school.name}</div> : null}
         </div>
       </div>
     </Page>
+  );
+}
+
+function HireReceipt({ d }: { d: DocData }) {
+  const total = d.items.reduce((s, i) => s + i.qty * i.price, 0) || d.amount;
+  return (
+    <ReceiptForm
+      name={d.vendor.name} address1={d.vendor.address1} address2={d.vendor.address2} date={d.inspectDate}
+      rows={d.items.map((it) => ({ text: `${hireItemTitle(it.name)} จำนวน ${it.qty} ${it.unit}${it.price ? ` หน่วยละ ${formatMoney(it.price)} บาท` : ""}`, amount: it.qty * it.price }))}
+      total={total} school={d.school} payer={d.payer}
+    />
   );
 }
 
