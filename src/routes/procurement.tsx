@@ -43,6 +43,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { getLedgerExport } from "@/lib/ledger.functions";
+import { PENDING_REF_TEXT, planLunch } from "@/lib/lunch-pending";
+import { migrateLunchRemote, type MigrateResult } from "@/lib/lunch-migrate";
 import { analyzeLedgerRows, mapLedgerRows, parseCsv, type LedgerEntry, type LedgerSkip } from "@/lib/ledger";
 import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
 import { useVendorDirectory, VendorPicker, VendorSyncBar } from "@/components/procurement/vendor-directory";
@@ -291,12 +293,24 @@ function ProcurementPage() {
   // รายการทะเบียน (เลข บค) -> รหัสคำขอไปราชการที่เจ้าหน้าที่ยืนยันแล้ว
   const [travelLinks, setTravelLinks] = usePersistent<Record<string, string>>("bdmss.travellinks.v1", {});
   const [budgetRequests, setBudgetRequests] = useState<BudgetRequest[]>([]);
+  // เลขคำขอ (ดม…/ปี) -> เลข บค ที่เจ้าหน้าที่ผูกเอง (กรณีจับคู่อัตโนมัติไม่ได้) · lunchMigrated = ย้ายงานที่เตรียมไว้ล่วงหน้าไปที่ บค แล้ว
+  const [lunchLinks, setLunchLinks] = usePersistent<Record<string, string>>("bdmss.lunchlinks.v1", {});
+  const [lunchMigrated, setLunchMigrated] = usePersistent<Record<string, string>>("bdmss.lunchmigrated.v1", {});
+  const lunchPlan = useMemo(
+    () => planLunch(budgetRequests, ledger.entries, (e) => (kinds[e.ref] ? kinds[e.ref] === "lunch" : guessJobKind(`${e.typeText} ${e.description}`) === "lunch"), lunchLinks),
+    [budgetRequests, ledger.entries, kinds, lunchLinks],
+  );
+  // รายการทั้งหมดที่แสดง = ทะเบียนคู่จ่าย + อาหารกลางวันที่ยังรอเลข บค (ใหม่ → เก่า)
+  const allEntries = useMemo(
+    () => [...lunchPlan.pending, ...ledger.entries].sort((a, b) => (b.date || "").localeCompare(a.date || "")),
+    [lunchPlan.pending, ledger.entries],
+  );
   const [budgetKindInfo, setBudgetKindInfo] = useState<{ state: "idle" | "loading" | "ok" | "error"; total: number; typed: number; keys: string[]; error: string }>({ state: "idle", total: 0, typed: 0, keys: [], error: "" });
   useEffect(() => {
-    if (ledger.status !== "ok" || !ledger.entries.length) return;
+    if (ledger.status !== "ok") return;
     let alive = true;
     setBudgetKindInfo((s) => ({ ...s, state: "loading", error: "" }));
-    const years = Array.from(new Set(ledger.entries.filter((e) => e.date).map((e) => getThaiFiscalYear(new Date(e.date)))));
+    const years = Array.from(new Set([fiscalYear, ...ledger.entries.filter((e) => e.date).map((e) => getThaiFiscalYear(new Date(e.date)))]));
     Promise.all(years.map((fiscalYear) => getBudgetKinds({ data: { fiscalYear } }).then((v) => ({ v, err: "" })).catch((e) => ({ v: null, err: e instanceof Error ? e.message : String(e) }))))
       .then((results) => {
         if (!alive) return;
@@ -317,8 +331,9 @@ function ProcurementPage() {
         setBudgetKindInfo({ state: "ok", total: requests.length, typed: requests.filter((q) => q.type).length, keys: Array.from(new Set(ok.flatMap((v) => v.keys))), error: "" });
       });
     return () => { alive = false; };
-  }, [ledger.status, ledger.entries]);
+  }, [ledger.status, ledger.entries, fiscalYear]);
   const kindOf = (e: LedgerEntry): JobKind => {
+    if (e.pending) return "lunch"; // รอเลข บค มีเฉพาะอาหารกลางวัน
     const guess = guessJobKind(`${e.typeText} ${e.description}`);
     // ชื่อรายการเป็นสาธารณูปโภค -> เป็นค่าสาธารณูปโภคเสมอ แม้เคยเลือกเป็นจัดซื้อ/จัดจ้างไว้ผิด (เลือกประเภทอื่นที่ไม่ใช่ซื้อ/จ้างเองยังได้)
     if (guess === "utility" && (!kinds[e.ref] || kinds[e.ref] === "buy" || kinds[e.ref] === "hire" || kinds[e.ref] === "unknown")) return "utility";
@@ -336,17 +351,55 @@ function ProcurementPage() {
     }
   };
   const months = useMemo(
-    () => Array.from(new Set(ledger.entries.map((e) => e.date.slice(0, 7)).filter(Boolean))).sort().reverse(),
-    [ledger.entries],
+    () => Array.from(new Set(allEntries.map((e) => e.date.slice(0, 7)).filter(Boolean))).sort().reverse(),
+    [allEntries],
   );
-  const rows = ledger.entries.filter((e) => {
+  const rows = allEntries.filter((e) => {
     if (kindFilter !== "all" && kindOf(e) !== kindFilter) return false;
     if (month !== "all" && !e.date.startsWith(month)) return false;
     const q = search.trim().toLowerCase();
     return !q || `${e.ref} ${e.description} ${e.category}`.toLowerCase().includes(q);
   });
 
-  const entry = ledger.entries.find((e) => e.ref === selected);
+  // การเงินลงสมุดคู่จ่ายแล้ว (จับคู่คำขอกับ บค ได้) -> ย้ายงานอาหารกลางวันที่เตรียมไว้ล่วงหน้าไปผูกกับเลข บค
+  const lunchJobsRef = useRef(lunchJobs);
+  lunchJobsRef.current = lunchJobs;
+  const migrating = useRef(false);
+  useEffect(() => {
+    const todo = [...lunchPlan.matched].filter(([no, e]) => lunchMigrated[no] !== e.ref);
+    if (!todo.length || migrating.current) return;
+    migrating.current = true;
+    void (async () => {
+      try {
+        for (const [requestNo, e] of todo) {
+          const req = budgetRequests.find((r) => r.requestNo === requestNo);
+          const local = lunchJobsRef.current[requestNo];
+          let result: MigrateResult;
+          try {
+            result = await migrateLunchRemote<LunchJob>(requestNo, e.ref, req?.date.slice(0, 10) ?? "", e.date, local);
+          } catch {
+            continue; // ติดต่อส่วนกลางไม่ได้ ลองใหม่เมื่อโหลดหน้าครั้งหน้า
+          }
+          if (result.state === "retry") continue;
+          // มีงานที่ บค นี้อยู่แล้ว ("exists") = ไม่เขียนทับ ใช้ของเดิม
+          if (result.state === "moved") {
+            const movedJob = result.job as LunchJob;
+            setLunchJobs((all) => {
+              const { [requestNo]: _old, ...rest } = all;
+              return rest[e.ref] ? rest : { ...rest, [e.ref]: movedJob };
+            });
+          }
+          setLunchMigrated((all) => ({ ...all, [requestNo]: e.ref }));
+          setSelected((cur) => (cur === requestNo ? e.ref : cur));
+        }
+      } finally {
+        migrating.current = false;
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lunchPlan.matched, lunchMigrated, budgetRequests]);
+
+  const entry = allEntries.find((e) => e.ref === selected);
 
   /** ประวัติเบิกค่าสาธารณูปโภคจากทะเบียนคู่จ่าย ก่อนรายการนี้ ในปีงบประมาณเดียวกัน (เรียงตามวันที่เบิก) */
   const utilHistoryFor = (cur: LedgerEntry): LedgerEntry[] => {
@@ -432,6 +485,8 @@ function ProcurementPage() {
           applyRemote={(data) => setLunchJobs((all) => ({ ...all, [entry.ref]: data }))}
           settings={settings}
           onBack={() => setSelected(null)}
+          linkable={entry.pending ? ledger.entries.filter((x) => kindOf(x) === "lunch" && !lunchJobs[x.ref] && ![...lunchPlan.matched.values()].some((m) => m.ref === x.ref)) : []}
+          onLink={(ref) => setLunchLinks((all) => ({ ...all, [entry.requestNo ?? entry.ref]: ref }))}
         />
       </AppShell>
     );
@@ -645,13 +700,21 @@ function ProcurementPage() {
                       <td colSpan={6} className="p-3 text-sm font-semibold">
                         {ym ? formatThaiDate(`${ym}-01`).replace(/^1 /, "") : "ไม่ระบุวันที่"}
                         <span className="ml-3 font-normal text-muted-foreground">
-                          {inMonth.length} รายการ · รวม {formatMoney(inMonth.reduce((t, x) => t + x.amount, 0))} บาท
+                          {inMonth.filter((x) => !x.pending).length} รายการ · รวม {formatMoney(inMonth.filter((x) => !x.pending).reduce((t, x) => t + x.amount, 0))} บาท
+                          {inMonth.some((x) => x.pending) ? <span className="ml-3 text-amber-700">รอเลข บค {inMonth.filter((x) => x.pending).length} รายการ (ไม่รวมในยอด)</span> : null}
                         </span>
                       </td>
                     </tr>
                   )}
-                  <tr className={`border-t ${k === "utility" ? "bg-sky-50 hover:bg-sky-100" : k === "memo" ? "bg-amber-50 hover:bg-amber-100" : egp ? "bg-red-50 text-red-700 hover:bg-red-100" : "hover:bg-muted/30"}`}>
-                    <td className="p-3"><Badge variant="outline">{e.ref}</Badge></td>
+                  <tr className={`border-t ${e.pending ? "bg-amber-50/70 hover:bg-amber-100/70" : k === "utility" ? "bg-sky-50 hover:bg-sky-100" : k === "memo" ? "bg-amber-50 hover:bg-amber-100" : egp ? "bg-red-50 text-red-700 hover:bg-red-100" : "hover:bg-muted/30"}`}>
+                    <td className="p-3">
+                      {e.pending ? (
+                        <>
+                          <Badge variant="outline" className="border-amber-400 bg-amber-100 text-amber-900">รอเลข บค</Badge>
+                          <div className="mt-1 text-[11px] text-muted-foreground">คำขอ {e.requestNo}</div>
+                        </>
+                      ) : <Badge variant="outline">{e.ref}</Badge>}
+                    </td>
                     <td className="whitespace-nowrap p-3">{formatThaiDate(e.date)}</td>
                     <td className="p-3">
                       <div>{e.description}</div>
@@ -664,7 +727,7 @@ function ProcurementPage() {
                     </td>
                     <td className={`p-3 text-right tabular-nums ${egp ? "font-bold text-red-600" : ""}`}>{formatMoney(e.amount)}</td>
                     <td className="p-3">
-                      <select className={`h-8 rounded-md border px-1 text-xs ${k === "utility" ? "border-sky-300 bg-sky-100 text-sky-900" : k === "memo" ? "border-amber-300 bg-amber-100 text-amber-900" : "bg-background"}`} value={k} onChange={(ev) => chooseKind(e, ev.target.value as JobKind)}>
+                      {e.pending ? <Badge className="bg-amber-500 hover:bg-amber-500">{kindLabel.lunch}</Badge> : <select className={`h-8 rounded-md border px-1 text-xs ${k === "utility" ? "border-sky-300 bg-sky-100 text-sky-900" : k === "memo" ? "border-amber-300 bg-amber-100 text-amber-900" : "bg-background"}`} value={k} onChange={(ev) => chooseKind(e, ev.target.value as JobKind)}>
                         <option value="unknown">{kindLabel.unknown}</option>
                         <option value="buy">{kindLabel.buy}</option>
                         <option value="hire">{kindLabel.hire}</option>
@@ -672,11 +735,11 @@ function ProcurementPage() {
                         <option value="utility">{kindLabel.utility}</option>
                         <option value="memo">{kindLabel.memo}</option>
                         <option value="lunch">{kindLabel.lunch}</option>
-                      </select>
-                      {!kinds[e.ref] && budgetKinds[e.ref] === k ? <p className="mt-0.5 text-[10px] text-emerald-600">จากระบบงบประมาณ</p> : null}
+                      </select>}
+                      {!e.pending && !kinds[e.ref] && budgetKinds[e.ref] === k ? <p className="mt-0.5 text-[10px] text-emerald-600">จากระบบงบประมาณ</p> : null}
                     </td>
                     <td className="p-3 text-right">
-                      <Button size="sm" onClick={() => setSelected(e.ref)}>ทำเอกสาร</Button>
+                      <Button size="sm" variant={e.pending ? "outline" : "default"} onClick={() => setSelected(e.ref)}>{e.pending ? "เตรียมเอกสาร" : "ทำเอกสาร"}</Button>
                     </td>
                   </tr>
                   </Fragment>
@@ -1108,7 +1171,7 @@ function LunchPhotoCell({ row, onChange }: { row: LunchRow; onChange: (photo: st
 }
 
 function LunchEditor({
-  entry, job, update, hasLocal, applyRemote, settings, onBack,
+  entry, job, update, hasLocal, applyRemote, settings, onBack, linkable = [], onLink,
 }: {
   entry: LedgerEntry;
   job: LunchJob;
@@ -1117,6 +1180,9 @@ function LunchEditor({
   applyRemote: (data: LunchJob) => void;
   settings: Settings;
   onBack: () => void;
+  /** (เฉพาะรายการรอเลข บค) รายการอาหารกลางวันในทะเบียนที่ยังไม่มีงาน ให้เลือกผูกเองเมื่อจับคู่อัตโนมัติไม่ได้ */
+  linkable?: LedgerEntry[];
+  onLink?: (ref: string) => void;
 }) {
   const fitRef = useDocFit<HTMLDivElement>();
   const [boxRef, boxW] = useBoxWidth<HTMLDivElement>();
@@ -1236,7 +1302,7 @@ function LunchEditor({
   const printNow = (idx: number | null) => { if (fitRef.current) printDocs(fitRef.current, idx); };
 
   const data: LunchData = {
-    ref: entry.ref,
+    ref: entry.pending ? PENDING_REF_TEXT : entry.ref,
     docDate: job.docDate,
     contractNo: job.contractNo,
     contractDate: job.contractDate,
@@ -1260,10 +1326,12 @@ function LunchEditor({
   };
   const total = lunchTotal(data), tax = lunchTax(data), net = lunchNet(data);
   const matches = Math.abs(total - entry.amount) < 0.005 || Math.abs(net - entry.amount) < 0.005;
-  const blocked = !job.contractor.name.trim() ? "กรอกชื่อผู้รับจ้างก่อนพิมพ์"
+  const pendingNote = entry.pending ? "ยังไม่มีเลข บค (การเงินยังไม่ลงสมุดคู่จ่าย) ช่อง “ที่” ของเอกสารจะว่างไว้ ต้องเขียนเลข บค เพิ่มเองหลังพิมพ์" : "";
+  const blockedBase = !job.contractor.name.trim() ? "กรอกชื่อผู้รับจ้างก่อนพิมพ์"
     : !job.rows.length ? "เพิ่มรายการอาหารรายวันก่อนพิมพ์"
     : !job.students ? "กรอกจำนวนนักเรียนก่อนพิมพ์"
-    : !matches ? `ยอดรวมในเอกสาร ${formatMoney(total)} ไม่ตรงกับยอดทะเบียน ${formatMoney(entry.amount)}` : "";
+    : !matches ? `ยอดรวมในเอกสาร ${formatMoney(total)} ไม่ตรงกับ${entry.pending ? "ยอดคำขอ" : "ยอดทะเบียน"} ${formatMoney(entry.amount)}` : "";
+  const blocked = [pendingNote, blockedBase].filter(Boolean).join("\n");
   const confirmPrint = (fn: () => void) => { if (!blocked || window.confirm(`${blocked}\n\nต้องการสั่งพิมพ์ต่อหรือไม่?`)) fn(); };
   const setRow = (i: number, patch: Partial<LunchRow>) => update({ rows: job.rows.map((r, k) => (k === i ? { ...r, ...patch } : r)) });
   const setContractor = (patch: Partial<LunchJob["contractor"]>) => update({ contractor: { ...job.contractor, ...patch } });
@@ -1273,11 +1341,44 @@ function LunchEditor({
     <div id="editor-top" className="mx-auto max-w-6xl space-y-5 p-4 md:p-8">
       <div className="doc-skip flex flex-wrap items-center gap-3">
         <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="size-4" /> กลับรายการ</Button>
-        <Badge variant="outline">{entry.ref}</Badge>
+        {entry.pending ? (
+          <>
+            <Badge variant="outline" className="border-amber-400 bg-amber-100 text-amber-900">รอเลข บค</Badge>
+            <Badge variant="outline">คำขอ {entry.requestNo}</Badge>
+          </>
+        ) : <Badge variant="outline">{entry.ref}</Badge>}
         <Badge>อาหารกลางวัน</Badge>
         <span className="font-semibold">{entry.description}</span>
         <span className="ml-auto text-lg font-bold tabular-nums">{formatMoney(entry.amount)} บาท</span>
       </div>
+
+      {entry.pending && (
+        <div className="doc-skip space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p>
+            <b>เตรียมล่วงหน้าได้เลย</b> — รายการนี้มาจากคำขอ {entry.requestNo} ในระบบงบประมาณ ยังไม่มีเลข บค ข้อมูลที่กรอกจะบันทึกไว้ที่ส่วนกลาง
+            และย้ายไปผูกกับเลข บค ให้อัตโนมัติเมื่อการเงินลงสมุดคู่จ่าย (ยอดตรงกัน หรือมีเลขคำขอเขียนไว้ในรายการ)
+            ช่อง “ที่” ในเอกสารจะว่างไว้จนกว่าจะมีเลข บค
+          </p>
+          {linkable.length > 0 && onLink ? (
+            <label className="block space-y-1">
+              <span className="text-xs font-medium">การเงินลงสมุดแล้วแต่ระบบยังไม่จับคู่ให้ (ยอดไม่ตรง)? เลือกเลข บค ที่ตรงกับคำขอนี้เพื่อผูกเอง</span>
+              <select
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground"
+                value=""
+                onChange={(ev) => {
+                  const ref = ev.target.value;
+                  if (!ref) return;
+                  const t = linkable.find((x) => x.ref === ref);
+                  if (window.confirm(`ผูกคำขอ ${entry.requestNo} กับ ${ref}${t ? ` (${t.description} · ${formatMoney(t.amount)} บาท)` : ""} ?\nงานที่เตรียมไว้จะย้ายไปอยู่ที่ ${ref}`)) onLink(ref);
+                }}
+              >
+                <option value="">— เลือกเลข บค —</option>
+                {linkable.map((x) => <option key={x.ref} value={x.ref}>{x.ref} · {formatThaiDate(x.date)} · {x.description} · {formatMoney(x.amount)} บาท</option>)}
+              </select>
+            </label>
+          ) : null}
+        </div>
+      )}
 
       <LunchSyncBar syncKey={`lunch:${entry.ref}`} job={job} hasLocal={hasLocal} apply={applyRemote} />
 
