@@ -43,7 +43,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { getLedgerExport } from "@/lib/ledger.functions";
-import { analyzeLedgerRows, mapLedgerRows, parseCsv, type LedgerEntry } from "@/lib/ledger";
+import { analyzeLedgerRows, mapLedgerRows, parseCsv, type LedgerEntry, type LedgerSkip } from "@/lib/ledger";
 import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
 import { useVendorDirectory, VendorPicker, VendorSyncBar } from "@/components/procurement/vendor-directory";
 import { normVendorName } from "@/lib/vendors";
@@ -245,7 +245,7 @@ function PositionDatalist() {
 }
 
 function ProcurementPage() {
-  const [ledger, setLedger] = useState<{ status: "loading" | "ok" | "error"; entries: LedgerEntry[]; source: string; error: string; rawCount: number; columns: string[]; sample: Record<string, unknown> | null }>({
+  const [ledger, setLedger] = useState<{ status: "loading" | "ok" | "error"; entries: LedgerEntry[]; source: string; error: string; rawCount: number; columns: string[]; sample: Record<string, unknown> | null; skipped?: LedgerSkip[] }>({
     status: "loading", entries: [], source: "", error: "", rawCount: 0, columns: [], sample: null,
   });
   const [kinds, setKinds] = usePersistent<Record<string, JobKind>>("bdmss.kinds.v1", {});
@@ -268,7 +268,7 @@ function ProcurementPage() {
     try {
       const rows = await getLedgerExport({ data: { fiscalYear: fy } });
       const a = analyzeLedgerRows(rows);
-      setLedger({ status: "ok", entries: a.entries, source: `ทะเบียนคู่จ่าย ปีงบประมาณ ${fy}`, error: "", rawCount: a.rawCount, columns: a.columns, sample: a.sample });
+      setLedger({ status: "ok", entries: a.entries, source: `ทะเบียนคู่จ่าย ปีงบประมาณ ${fy}`, error: "", rawCount: a.rawCount, columns: a.columns, sample: a.sample, skipped: a.skipped });
     } catch (e) {
       setLedger({ status: "error", entries: [], source: "", error: e instanceof Error ? e.message : String(e), rawCount: 0, columns: [], sample: null });
     }
@@ -576,6 +576,31 @@ function ProcurementPage() {
             แหล่งข้อมูล: {ledger.source} · เฉพาะรายจ่าย {ledger.entries.length} รายการ · แสดง {rows.length} รายการ
           </p>
         )}
+        {ledger.status === "ok" && (() => {
+          const dates = ledger.entries.map((e) => e.date).filter(Boolean).sort();
+          const latest = dates.at(-1);
+          const skipped = ledger.skipped ?? [];
+          return (
+            <div className="space-y-1 text-xs text-muted-foreground">
+              <p>
+                รายการล่าสุดในทะเบียนที่แสดง: {latest ? formatThaiDate(latest) : "-"} · ทะเบียนส่งมา {ledger.rawCount} แถว · ไม่แสดง {skipped.length} แถว
+              </p>
+              {skipped.length > 0 && (
+                <details className="rounded-md border bg-muted/20 px-3 py-2">
+                  <summary className="cursor-pointer select-none font-medium">ดูแถวที่ระบบไม่แสดงและเหตุผล ({skipped.length}) — ถ้ารายการที่หาอยู่หายไป ดูที่นี่</summary>
+                  <ul className="mt-2 space-y-1">
+                    {skipped.slice(0, 200).map((x, i) => (
+                      <li key={i} className="border-b border-dashed pb-1">
+                        <span className="font-medium text-foreground">{x.ref || "(ไม่มีเลข บค)"}</span>{x.date ? ` · ${formatThaiDate(x.date)}` : ""}{x.description ? ` · ${x.description}` : ""}{x.amount ? ` · ${x.amount} บาท` : ""}
+                        <span className="block text-amber-700">→ {x.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          );
+        })()}
         {ledger.status === "ok" && budgetKindInfo.state !== "idle" && (
           <p className={`text-xs ${budgetKindInfo.state === "ok" && budgetKindInfo.typed === 0 ? "text-destructive" : budgetKindInfo.state === "error" ? "text-amber-600" : "text-muted-foreground"}`}>
             {budgetKindInfo.state === "loading" && "กำลังดึงประเภทจัดซื้อ/จัดจ้างจากระบบงบประมาณ..."}
