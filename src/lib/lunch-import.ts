@@ -53,7 +53,7 @@ export function parseDateCell(v: unknown): string | null {
   if (m) return validIso(toCe(Number(m[3])), Number(m[2]), Number(m[1]));
   m = /^(\d{1,2})\s*(?:เดือน)?\s*([^\d\s]+)\s*(?:พ\.ศ\.|ค\.ศ\.)?\s*(\d{2,4})$/.exec(t);
   if (m) {
-    const name = m[2].replace(/\s/g, "");
+    const name = m[2]!.replace(/\s/g, "");
     let mi = MONTHS.findIndex((x) => x === name);
     if (mi < 0) mi = MONTHS_SHORT.findIndex((x) => x.replace(/\./g, "") === name.replace(/\./g, ""));
     if (mi >= 0) return validIso(toCe(Number(m[3])), mi + 1, Number(m[1]));
@@ -77,7 +77,7 @@ export function parseLunchTable(table: unknown[][]): LunchImportResult {
   let holidayCol = -1;
   const width = Math.max(0, ...table.map((r) => r.length));
   if (headerIdx >= 0) {
-    const h = table[headerIdx];
+    const h = table[headerIdx] ?? [];
     dateCol = h.findIndex(isDateHeader);
     for (let c = 0; c < width; c++) {
       const name = text(h[c]);

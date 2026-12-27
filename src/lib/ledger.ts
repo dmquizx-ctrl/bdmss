@@ -57,7 +57,7 @@ function toIso(value: unknown): string {
   const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
   if (dmy) {
     const y = Number(dmy[3]);
-    return `${y > 2400 ? y - 543 : y}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+    return `${y > 2400 ? y - 543 : y}-${dmy[2]!.padStart(2, "0")}-${dmy[1]!.padStart(2, "0")}`;
   }
   return "";
 }
@@ -87,7 +87,7 @@ export function analyzeLedgerRows(rows: Row[]): LedgerAnalysis {
 
 export function mapLedgerRows(rows: Row[], skippedOut?: LedgerSkip[]): LedgerEntry[] {
   if (!rows.length) return [];
-  const keys = Object.keys(rows[0]);
+  const keys = Object.keys(rows[0]!);
   const k = {
     ref: findKey(keys, candidates.ref),
     date: findKey(keys, candidates.date),
@@ -132,8 +132,8 @@ export function mapLedgerRows(rows: Row[], skippedOut?: LedgerSkip[]): LedgerEnt
   return out.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
 }
 
-/** อ่านไฟล์ CSV (UTF-8) ที่ export จากทะเบียนคู่จ่าย */
-export function parseCsv(text: string): Row[] {
+/** อ่านไฟล์ CSV (UTF-8) เป็นตารางแถว × คอลัมน์ (ไม่แปลงเป็นอ็อบเจ็กต์) — ใช้กับไฟล์ที่ไม่มีหัวตารางตายตัว เช่น เมนูอาหารกลางวัน */
+export function parseCsvTable(text: string): string[][] {
   const rows: string[][] = [];
   let cur: string[] = [];
   let field = "";
@@ -161,6 +161,12 @@ export function parseCsv(text: string): Row[] {
   }
   cur.push(field);
   if (cur.some((x) => x.trim())) rows.push(cur);
+  return rows;
+}
+
+/** อ่านไฟล์ CSV (UTF-8) ที่ export จากทะเบียนคู่จ่าย (แถวแรก = หัวตาราง) */
+export function parseCsv(text: string): Row[] {
+  const rows = parseCsvTable(text);
   const [header, ...body] = rows;
   if (!header) return [];
   return body.map((r) => Object.fromEntries(header.map((h, i) => [h.trim(), r[i] ?? ""])));

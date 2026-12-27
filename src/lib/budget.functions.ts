@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { findUtilityProject, type BudgetRequest, type MonthActual, type TravelRequest } from "@/lib/budget-items";
+import { findUtilityProject, type BudgetRequest, type MonthActual, type TravelRequest, type Json } from "@/lib/budget-items";
 
 const BUDGET_URL = "https://budgetdm.lovable.app/api/public/finance-export";
 
@@ -36,8 +36,8 @@ function travelOf(r: Record<string, unknown>): TravelRequest | undefined {
       name: str(p["name"]), position: str(p["position"]), days: nm(p["days"]), allowance: nm(p["allowance"]), lodging: nm(p["lodging"]),
       transport: nm(p["transport"]), other: nm(p["other"]), note: str(p["note"]), total: nm(p["total"]),
     })),
-    trip: first && typeof first === "object" ? (first as Record<string, unknown>) : {},
-    draft: o["draft"] && typeof o["draft"] === "object" ? (o["draft"] as Record<string, unknown>) : {},
+    trip: first && typeof first === "object" ? (first as Record<string, Json>) : {},
+    draft: o["draft"] && typeof o["draft"] === "object" ? (o["draft"] as Record<string, Json>) : {},
   };
 }
 
@@ -134,7 +134,7 @@ export const getUtilityBudget = createServerFn({ method: "POST" })
     return found ? { ...found, keys } : { amount: null, source: "", keys, monthly: [] };
   });
 
-type Row = Record<string, unknown>;
+type Row = Record<string, Json>;
 export type BudgetOverview = {
   projects: Row[];
   monthlyPlans: Row[];

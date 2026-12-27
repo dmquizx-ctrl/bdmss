@@ -1,17 +1,20 @@
 /** รายการย่อยค่าสาธารณูปโภคจากระบบงบประมาณ (budgetdm) — ใช้เติมตารางในชุดเอกสารสาธารณูปโภคเท่านั้น */
 export type BudgetItem = { name: string; amount: number };
+/** ค่าที่ส่งข้ามเซิร์ฟเวอร์ได้ (JSON) — server function ตรวจว่าข้อมูลที่ส่งกลับต้อง serialize ได้ จึงใช้แทน unknown */
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+
 export type BudgetRequest = {
   id: string; date: string; description: string; amount: number; items: BudgetItem[];
   /** ประเภทของคำขอในระบบงบประมาณ เช่น "จัดซื้อ" "จัดจ้าง" "ไปราชการ" (ไม่มี = ระบบไม่ส่งมา) */
-  type?: string;
+  type?: string | undefined;
   /** เลขคำขอในระบบงบประมาณ เช่น ดม016/2570 */
-  requestNo?: string;
+  requestNo?: string | undefined;
   /** สถานะคำขอในระบบงบประมาณ: draft / submitted / approved / rejected / cancelled (ไม่มี = ระบบงบประมาณรุ่นเก่าไม่ส่งมา) */
-  status?: string;
+  status?: string | undefined;
   /** ข้อมูลคำขอไปราชการ (มีเฉพาะประเภทไปราชการ) */
-  travel?: TravelRequest;
+  travel?: TravelRequest | undefined;
   /** ยอด/วันที่เบิกจริงที่บันทึกไว้ในระบบงบประมาณ (ไม่มี = ยังไม่ได้บันทึกยอดเบิก) */
-  disbursement?: { amount: number; date: string };
+  disbursement?: { amount: number; date: string } | undefined;
 };
 
 export type Traveler = {
@@ -21,9 +24,9 @@ export type TravelRequest = {
   department: string; project: string; activity: string; purpose: string; fundType: string; responsible: string;
   travelers: Traveler[];
   /** ข้อมูลการเดินทางของทั้งคณะ (วัน-เวลาออก/กลับ สถานที่ ฯลฯ) ตามที่บันทึกไว้ในระบบงบประมาณ */
-  trip: Record<string, unknown>;
+  trip: Record<string, Json>;
   /** ข้อมูลดิบครบชุดของคำขอ ใช้สร้างบันทึกข้อความ/ใบเบิกไปราชการเพื่อพิมพ์ */
-  draft: Record<string, unknown>;
+  draft: Record<string, Json>;
 };
 
 /** ประเภทในระบบงบประมาณ -> ประเภทในหน้าทำเอกสาร (ประเภทอื่น เช่น ไปราชการ ไม่ใช่งานจัดซื้อจัดจ้าง) */
@@ -134,11 +137,14 @@ export function splitByMonth(items: BudgetItem[], fallbackMonth: string): (UtilA
 /** หาคำขอไปราชการที่ตรงกับรายการในทะเบียนคู่จ่าย (ยอดตรง + ชื่อรายการตรง · ไม่ชัดเจนคืน null) */
 export function travelRequestFor(entry: { description: string; amount: number }, requests: BudgetRequest[]): BudgetRequest | null {
   const d = normText(entry.description);
-  const nameHit = (r: BudgetRequest) =>
-    [r.description, r.travel?.activity ?? "", r.travel?.project ?? ""].map(normText).filter(Boolean).some((n) => d.includes(n) || n.includes(d));
+  const hits = (names: string[]) => names.map(normText).filter(Boolean).some((n) => d.includes(n) || n.includes(d));
+  const nameHit = (r: BudgetRequest) => hits([r.description, r.travel?.activity ?? "", r.travel?.project ?? ""]);
   const same = requests.filter((r) => r.travel && satang(r.amount) === satang(entry.amount));
   if (!same.length) {
     // ยอดที่จ่ายจริงอาจน้อยกว่ายอดที่ขอ (เบิกบางส่วน) — ไม่พบยอดตรงให้ลองจับคู่ด้วยชื่อโครงการ/กิจกรรมอย่างเดียว ถ้าได้คำขอเดียวเท่านั้น
+    // ชื่อกิจกรรม/รายการเฉพาะเจาะจงกว่าชื่อโครงการ (หลายคำขออยู่ในโครงการเดียวกัน) จึงลองกิจกรรมก่อน แล้วค่อยใช้ชื่อโครงการ
+    const byActivity = requests.filter((r) => r.travel && hits([r.description, r.travel.activity]));
+    if (byActivity.length === 1) return byActivity[0]!;
     const byName = requests.filter((r) => r.travel && nameHit(r));
     return byName.length === 1 ? byName[0]! : null;
   }
@@ -167,7 +173,7 @@ export type TravelMatch = { request: BudgetRequest | null; via: "linked" | "key"
 export function matchTravelRequest(
   entry: { description: string; amount: number; date?: string },
   requests: BudgetRequest[],
-  opts: { linkedId?: string; extraText?: string; exclude?: Set<string> } = {},
+  opts: { linkedId?: string | undefined; extraText?: string | undefined; exclude?: Set<string> | undefined } = {},
 ): TravelMatch {
   const travel = requests.filter((r) => r.travel);
   if (opts.linkedId) {

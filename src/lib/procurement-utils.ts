@@ -12,7 +12,7 @@ function readGroup(s: string, hasHigher: boolean): string {
     if (d === 0) continue;
     if (p === 1) out += (d === 1 ? "" : d === 2 ? "ยี่" : digits[d]) + "สิบ";
     else if (p === 0) out += d === 1 && (len > 1 || hasHigher) ? "เอ็ด" : digits[d];
-    else out += digits[d] + places[p];
+    else out += (digits[d] ?? "") + (places[p] ?? "");
   }
   return out;
 }
@@ -91,7 +91,7 @@ const thaiShortMonths = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "
 /** "2026-01-31" -> "ม.ค." */
 export function thaiShortMonth(iso: string): string {
   const d = parseIsoDate(iso);
-  return d ? thaiShortMonths[d.getMonth()] : "";
+  return d ? (thaiShortMonths[d.getMonth()] ?? "") : "";
 }
 
 /** เดาประเภทจากชื่อรายการ — เจ้าหน้าที่แก้เองได้ */
