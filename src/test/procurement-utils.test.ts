@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mapLedgerRows, parseCsv } from "@/lib/ledger";
+import { mapLedgerRows, parseCsv, parseCsvTable } from "@/lib/ledger";
 import { addDaysIso, evidenceCountFor, formatThaiDate, guessJobKind, interestReturnMemoDefaults, projectLabel, thaiBahtText, thaiMonthsText, toThaiDigits } from "@/lib/procurement-utils";
 
 describe("procurement utils", () => {
@@ -71,5 +71,15 @@ describe("thaiDigitsInHtml", () => {
   it("แปลงเฉพาะข้อความ ไม่แตะแท็ก/สไตล์/เอนทิตี", () => {
     const html = '<style>.a{width:20mm}</style><p style="width:20mm">วันที่ 8 ธ.ค. 2569&#160;&nbsp;1,234.50</p><script>var x=1;</script>';
     expect(thaiDigitsInHtml(html)).toBe('<style>.a{width:20mm}</style><p style="width:20mm">วันที่ ๘ ธ.ค. ๒๕๖๙&#160;&nbsp;๑,๒๓๔.๕๐</p><script>var x=1;</script>');
+  });
+});
+
+describe("parseCsvTable", () => {
+  it("แปลง CSV เป็นตารางแถว × คอลัมน์ รองรับเครื่องหมายคำพูดและบรรทัดว่าง", () => {
+    expect(parseCsvTable('วันที่,เมนู\n1/12/2569,"ข้าวผัด, ไข่ดาว"\n\n2/12/2569,แกงจืด\n')).toEqual([
+      ["วันที่", "เมนู"],
+      ["1/12/2569", "ข้าวผัด, ไข่ดาว"],
+      ["2/12/2569", "แกงจืด"],
+    ]);
   });
 });

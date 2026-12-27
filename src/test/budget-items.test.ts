@@ -36,7 +36,7 @@ describe("budget items", () => {
   });
 });
 
-import { findUtilityProject, fiscalMonthName, fiscalMonthOf, sumActual } from "@/lib/budget-items";
+import { findUtilityProject, fiscalMonthName, fiscalMonthOf, sumActual, type Traveler } from "@/lib/budget-items";
 
 describe("ยอดใช้จริงจากระบบงบประมาณ", () => {
   const data = {
@@ -95,7 +95,7 @@ describe("ประเภทจัดซื้อ/จัดจ้างจาก
 });
 
 describe("คำขอไปราชการจากระบบงบประมาณ", () => {
-  const travel = { department: "", project: "โครงการพัฒนาบุคลากร", activity: "ค่าพาหนะเดินทาง", purpose: "", fundType: "", responsible: "", travelers: [], trip: {} };
+  const travel = { department: "", project: "โครงการพัฒนาบุคลากร", activity: "ค่าพาหนะเดินทาง", purpose: "", fundType: "", responsible: "", travelers: [] as Traveler[], trip: {}, draft: {} };
   const r = (id: string, amount: number, activity: string) => ({ id, date: "", description: activity, amount, items: [], type: "ไปราชการ", travel: { ...travel, activity } });
   it("หาคำขอไปราชการด้วยยอดเงิน", () => {
     expect(travelRequestFor({ description: "จ่ายเงินโครงการพัฒนาบุคลากร", amount: 800 }, [r("1", 800, "ค่าพาหนะเดินทาง")])?.id).toBe("1");
