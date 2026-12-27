@@ -45,7 +45,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { getLedgerExport } from "@/lib/ledger.functions";
 import { PENDING_REF_TEXT, planLunch } from "@/lib/lunch-pending";
 import { migrateLunchRemote, type MigrateResult } from "@/lib/lunch-migrate";
-import { analyzeLedgerRows, mapLedgerRows, parseCsv, type LedgerEntry, type LedgerSkip } from "@/lib/ledger";
+import { analyzeLedgerRows, mapLedgerRows, parseCsv, parseCsvTable, type LedgerEntry, type LedgerSkip } from "@/lib/ledger";
 import { getThaiFiscalYear } from "@/lib/thai-fiscal-year";
 import { useVendorDirectory, VendorPicker, VendorSyncBar } from "@/components/procurement/vendor-directory";
 import { normVendorName } from "@/lib/vendors";
@@ -337,7 +337,8 @@ function ProcurementPage() {
     const guess = guessJobKind(`${e.typeText} ${e.description}`);
     // ชื่อรายการเป็นสาธารณูปโภค -> เป็นค่าสาธารณูปโภคเสมอ แม้เคยเลือกเป็นจัดซื้อ/จัดจ้างไว้ผิด (เลือกประเภทอื่นที่ไม่ใช่ซื้อ/จ้างเองยังได้)
     if (guess === "utility" && (!kinds[e.ref] || kinds[e.ref] === "buy" || kinds[e.ref] === "hire" || kinds[e.ref] === "unknown")) return "utility";
-    if (kinds[e.ref]) return kinds[e.ref];
+    const chosen = kinds[e.ref];
+    if (chosen) return chosen;
     // อาหารกลางวัน / สาธารณูปโภค / บันทึกข้อความ: ชื่อรายการบอกชัดเจน ใช้ก่อนประเภทจากระบบงบประมาณ (ที่มีแค่ซื้อ/จ้าง/ไปราชการ)
     if (guess === "lunch" || guess === "utility" || guess === "memo") return guess;
     return budgetKinds[e.ref] ?? guess;
@@ -420,16 +421,16 @@ function ProcurementPage() {
       docNo: entry.ref,
       rows: [{ month: thaiShortMonth(entry.date), water: 0, electric: 0, internet: 0, misc: 0 }],
       payerName: lastUtil?.payerName?.trim() || FINANCE_STAFF[0],
-      bank: sourceBank || lastUtil?.bank || SCHOOL_ACCOUNTS[0].text,
+      bank: sourceBank || lastUtil?.bank || SCHOOL_ACCOUNTS[0]!.text,
       budget: lastUtil?.budget ?? 70000,
       previous: Math.round(utilHistoryFor(entry).reduce((t, x) => t + x.amount, 0) * 100) / 100,
     };
     // งานที่บันทึกไว้แล้วแต่ยังว่าง: ใช้เลข บค จากทะเบียนเป็นเลขหนังสือ และอันธิกาเป็นผู้สำรองจ่ายเริ่มต้น
     // แถวเดือนที่ยังว่างทั้งแถว: ใช้เดือนจากวันที่เบิกในทะเบียนคู่จ่ายเสมอ (ไม่ใช้เดือนที่เคยบันทึกไว้)
-    const rowsFromLedger = baseUj.rows.length === 1 && !(baseUj.rows[0].water || baseUj.rows[0].electric || baseUj.rows[0].internet || baseUj.rows[0].misc)
-      ? [{ ...baseUj.rows[0], month: thaiShortMonth(entry.date) }]
+    const rowsFromLedger = baseUj.rows.length === 1 && !(baseUj.rows[0]!.water || baseUj.rows[0]!.electric || baseUj.rows[0]!.internet || baseUj.rows[0]!.misc)
+      ? [{ ...baseUj.rows[0]!, month: thaiShortMonth(entry.date) }]
       : baseUj.rows;
-    const uj: UtilJob = { ...baseUj, rows: rowsFromLedger, docDate: baseUj.docDateManual && baseUj.docDate ? baseUj.docDate : entry.date || baseUj.docDate, docNo: baseUj.docNo.trim() || entry.ref, payerName: baseUj.payerName === "" ? FINANCE_STAFF[0] : baseUj.payerName, bank: baseUj.bank.trim() ? baseUj.bank : sourceBank || SCHOOL_ACCOUNTS[0].text };
+    const uj: UtilJob = { ...baseUj, rows: rowsFromLedger, docDate: baseUj.docDateManual && baseUj.docDate ? baseUj.docDate : entry.date || baseUj.docDate, docNo: baseUj.docNo.trim() || entry.ref, payerName: baseUj.payerName === "" ? FINANCE_STAFF[0] : baseUj.payerName, bank: baseUj.bank.trim() ? baseUj.bank : sourceBank || SCHOOL_ACCOUNTS[0]!.text };
     return (
       <AppShell>
         <style>{documentCss}</style>
@@ -521,7 +522,7 @@ function ProcurementPage() {
       .sort((a, b) => b.date.localeCompare(a.date))
       .map((x) => jobs[x.ref])[0];
     const src = similar ?? lastJob;
-    const isBlankItems = (its: DocItem[]) => its.length === 1 && !its[0].name.trim() && !its[0].price;
+    const isBlankItems = (its: DocItem[]) => its.length === 1 && !its[0]!.name.trim() && !its[0]!.price;
     const itemsTotal = (its: DocItem[]) => Math.round(its.reduce((t, i) => t + i.qty * i.price, 0) * 100) / 100;
     const project0 = similar?.project || defaultProjectName(entry.description);
     // รายการสินค้าอัตโนมัติ: ใช้ของงานชื่อเดียวกันถ้ายอดรวมตรงกับยอดในทะเบียน ไม่งั้นใส่เป็น 1 รายการเท่ายอดทะเบียน
@@ -691,7 +692,7 @@ function ProcurementPage() {
                 const k = kindOf(e);
                 const egp = isOverEgp(e.amount) && (k === "buy" || k === "hire" || k === "unknown"); // ป้ายแดงเฉพาะงานจัดซื้อ/จัดจ้างที่ต้องทำใน e-GP (สาธารณูปโภค อาหารกลางวัน ไปราชการ บันทึกข้อความ ไม่ใช่)
                 const ym = e.date.slice(0, 7);
-                const newMonth = idx === 0 || rows[idx - 1].date.slice(0, 7) !== ym;
+                const newMonth = idx === 0 || rows[idx - 1]!.date.slice(0, 7) !== ym;
                 const inMonth = newMonth ? rows.filter((x) => x.date.slice(0, 7) === ym) : [];
                 return (
                   <Fragment key={e.ref}>
@@ -1275,14 +1276,14 @@ function LunchEditor({
     setImpErr(""); setImpBusy(true);
     try {
       let table: unknown[][];
-      if (/\.csv$/i.test(file.name)) table = parseCsv(await file.text());
+      if (/\.csv$/i.test(file.name)) table = parseCsvTable(await file.text());
       else {
         const { readSheet } = await import("read-excel-file/universal-single-thread");
         table = (await readSheet(file)) as unknown[][];
       }
       const res = parseLunchTable(table);
       if (!res.rows.length) { setImp(null); setImpErr('ไม่พบรายการอาหารในไฟล์ — ตรวจว่ามีหัวตาราง "วันที่" และ "เมนู 1…" (ดาวน์โหลดไฟล์ต้นแบบด้านบนเป็นตัวอย่าง)'); return; }
-      setImp({ file: file.name, rows: res.rows.map((r) => ({ date: r.date, raw: r.menu })), holidays: res.holidays, warnings: res.warnings, from: res.rows[0].date, to: res.rows[res.rows.length - 1].date });
+      setImp({ file: file.name, rows: res.rows.map((r) => ({ date: r.date, raw: r.menu })), holidays: res.holidays, warnings: res.warnings, from: res.rows[0]!.date, to: res.rows[res.rows.length - 1]!.date });
     } catch {
       setImp(null); setImpErr("อ่านไฟล์ไม่ได้ — ใช้ไฟล์ .xlsx (ไม่ใช่ .xls เก่า) หรือ .csv ที่บันทึกเป็น UTF-8");
     } finally { setImpBusy(false); }
