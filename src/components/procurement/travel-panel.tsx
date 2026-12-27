@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LunchSyncBar } from "@/components/procurement/lunch-sync-bar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { TravelMatch } from "@/lib/budget-items";
+import type { BudgetRequest, TravelMatch } from "@/lib/budget-items";
 import { formatMoney, formatThaiDate } from "@/lib/procurement-utils";
 import { buildTravelPrintHtml, travelDraftOf } from "@/lib/budgetdm-print/travel-draft";
 

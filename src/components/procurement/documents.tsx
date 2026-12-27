@@ -156,7 +156,7 @@ export function printDocs(root: HTMLElement, idx: number | null = null) {
 }
 
 /** ช่องเครื่องหมายถูก ☑ / ☐ (วาดด้วย SVG ไม่ขึ้นกับฟอนต์) */
-function Check({ on }: { on?: boolean }) {
+function Check({ on }: { on?: boolean | undefined }) {
   return (
     <span className="doc-check" aria-label={on ? "เลือก" : "ไม่เลือก"}>
       {on ? (
@@ -168,7 +168,7 @@ function Check({ on }: { on?: boolean }) {
   );
 }
 
-function Opt({ on, children }: { on?: boolean; children: ReactNode }) {
+function Opt({ on, children }: { on?: boolean | undefined; children: ReactNode }) {
   return <p className="doc-opt"><Check on={on} />{children}</p>;
 }
 
@@ -1408,7 +1408,7 @@ type ReceiptRow = { text: ReactNode; amount: number };
 /** ใบสำคัญรับเงินตามแบบพิมพ์ของโรงเรียน (ใช้ทั้งชุดจัดจ้างและอาหารกลางวัน) */
 function ReceiptForm({ name, address1, address2, date, rows, total, school, payer }: {
   name: string; address1: string; address2: string; date: string; rows: ReceiptRow[]; total: number;
-  school: DocData["school"]; payer?: Person;
+  school: DocData["school"]; payer?: Person | undefined;
 }) {
   const split = (n: number) => { const baht = Math.floor(n + 1e-9); return { baht, satang: Math.round((n - baht) * 100) }; };
   const t = split(total);

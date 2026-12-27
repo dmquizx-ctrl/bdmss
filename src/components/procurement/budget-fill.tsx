@@ -40,7 +40,7 @@ export function BudgetFill({
     if (!first || rest.length) return;
     const split = splitByMonth(first.items, month);
     // แถวเดียวที่ยอดเท่ากับผลรวมของหลายเดือน (เช่นที่เคยบันทึกไว้รวมกัน) → แยกเป็นแถวละเดือน
-    const merged = split.length > 1 && rows.length === 1 && satang(rows[0].water) === satang(sumOf(split, "water")) && satang(rows[0].electric) === satang(sumOf(split, "electric")) && satang(rows[0].internet) === satang(sumOf(split, "internet")) && satang(rows[0].misc) === satang(sumOf(split, "misc"));
+    const merged = split.length > 1 && rows.length === 1 && satang(rows[0]!.water) === satang(sumOf(split, "water")) && satang(rows[0]!.electric) === satang(sumOf(split, "electric")) && satang(rows[0]!.internet) === satang(sumOf(split, "internet")) && satang(rows[0]!.misc) === satang(sumOf(split, "misc"));
     if (!empty && !merged) return;
     filled.current = true;
     onFill(split);
