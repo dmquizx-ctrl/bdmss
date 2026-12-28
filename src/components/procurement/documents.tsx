@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type Ref } from "react";
 
+import { PENDING_REF_TEXT } from "@/lib/lunch-pending";
 import { formatMoney, formatThaiDate, parseIsoDate, projectLabel, stripLead, thaiBahtText, thaiMonthsText, toThaiDigits } from "@/lib/procurement-utils";
 
 export type DocItem = { name: string; qty: number; unit: string; price: number };
@@ -209,9 +210,13 @@ function applyThaiDigits(root: HTMLElement) {
  * บันทึกข้อความตามหนังสือสำนักนายกรัฐมนตรี ที่ นร 0106/ว 2019
  *  - ครุฑสูง 1.5 ซม. · "บันทึกข้อความ" 29pt หนา · ส่วนราชการ/ที่/วันที่/เรื่อง หนา 20pt · เนื้อความ 16pt · เลขไทย
  */
+/** เลข บค ที่ยังว่าง (รอการเงินลงสมุดคู่จ่าย) ไฮไลต์เหลืองบนหน้าจอให้เห็นชัด — ไม่ติดไปตอนพิมพ์/ส่งออก */
+const pendingRef = (v: string): ReactNode =>
+  v === PENDING_REF_TEXT ? <span className="doc-pending" title="ยังไม่มีเลข บค — เขียนเลขด้วยมือหลังพิมพ์">{v}</span> : v;
+
 function Memo({
   school, no, date, subject, to, children,
-}: { school: string; no: string; date: string; subject: string; to: string; children: ReactNode }) {
+}: { school: string; no: ReactNode; date: string; subject: string; to: string; children: ReactNode }) {
   const d = dateParts(date);
   const ref = useRef<HTMLElement>(null);
   return (
@@ -792,7 +797,7 @@ const intOrMoney = (n: number) => (Number.isInteger(n) ? n.toLocaleString("th-TH
 function LunchMemo({ l }: { l: LunchData }) {
   const total = lunchTotal(l), tax = lunchTax(l), net = lunchNet(l);
   return (
-    <Memo school={schoolLine(l.school)} no={l.ref} date={l.docDate} subject="ขออนุมัติเบิกจ่าย (เงินอุดหนุนอาหารกลางวัน)" to={`ผู้อำนวยการ${l.school.name}`}>
+    <Memo school={schoolLine(l.school)} no={pendingRef(l.ref)} date={l.docDate} subject="ขออนุมัติเบิกจ่าย (เงินอุดหนุนอาหารกลางวัน)" to={`ผู้อำนวยการ${l.school.name}`}>
       <p className="indent">
         ตามที่{l.school.name} ได้จ้างเหมาจัดทำอาหารกลางวัน จำนวน {l.rows.length} วัน ประจำเดือน {lunchMonth(l)} จากผู้รับจ้าง {dots(l.contractor.name, "...................")}
         {" "}เป็นจำนวนเงิน {formatMoney(total)} บาท ({thaiBahtText(total)}) ตามสัญญาจ้าง เลขที่ {dots(l.contractNo)} ลงวันที่ {longDate(l.contractDate)}
@@ -955,7 +960,7 @@ function LunchReceipt({ l }: { l: LunchData }) {
   const d1 = dateParts(r[0]?.date ?? ""), d2 = dateParts(r.at(-1)?.date ?? "");
   return (
     <Page>
-      <p className="right">{l.ref}</p>
+      <p className="right">{pendingRef(l.ref)}</p>
       <h1 className="center">ใบสำคัญรับเงิน</h1>
       <p className="right">{l.school.name}</p>
       <p className="right">วันที่ {longDate(l.docDate)}</p>
@@ -1650,8 +1655,10 @@ export const documentCss = `
 .lunch-egp .sub{padding-left:10mm}.lunch-egp .sub2{padding-left:20mm}
 .lunch-egp-note{margin-top:6mm}.lunch-egp-note .pad{padding-left:19mm}
 .lunch-sign .doc-opt{padding-left:6mm;text-align:left}.lunch-sign .doc-opt .doc-check{left:0}
+.doc-pending{background:#fde047;outline:1px dashed #b45309;outline-offset:1px}
 @page land{size:A4 landscape;margin:0}
 @media print{
+ .doc-pending{background:none!important;outline:none!important}
  @page{size:A4 portrait;margin:0}
  body *{visibility:hidden!important}
  .doc-print-area,.doc-print-area *{visibility:visible!important}
