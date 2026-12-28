@@ -683,11 +683,11 @@ function ProcurementPage() {
         )}
 
         <div className="overflow-x-auto rounded-xl border bg-card">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
+          <table className="block w-full text-sm md:table">
+            <thead className="hidden bg-muted/60 text-left text-xs text-muted-foreground md:table-header-group">
               <tr><th className="p-3">เลข บค</th><th className="p-3">วันที่</th><th className="p-3">รายการ</th><th className="p-3 text-right">จำนวนเงิน</th><th className="p-3">ประเภท</th><th className="p-3" /></tr>
             </thead>
-            <tbody>
+            <tbody className="block md:table-row-group">
               {rows.map((e, idx) => {
                 const k = kindOf(e);
                 const egp = isOverEgp(e.amount) && (k === "buy" || k === "hire" || k === "unknown"); // ป้ายแดงเฉพาะงานจัดซื้อ/จัดจ้างที่ต้องทำใน e-GP (สาธารณูปโภค อาหารกลางวัน ไปราชการ บันทึกข้อความ ไม่ใช่)
@@ -697,8 +697,8 @@ function ProcurementPage() {
                 return (
                   <Fragment key={e.ref}>
                   {newMonth && (
-                    <tr className="border-t bg-primary/5">
-                      <td colSpan={6} className="p-3 text-sm font-semibold">
+                    <tr className="block border-t bg-primary/5 md:table-row">
+                      <td colSpan={6} className="block p-3 text-sm font-semibold md:table-cell">
                         {ym ? formatThaiDate(`${ym}-01`).replace(/^1 /, "") : "ไม่ระบุวันที่"}
                         <span className="ml-3 font-normal text-muted-foreground">
                           {inMonth.filter((x) => !x.pending).length} รายการ · รวม {formatMoney(inMonth.filter((x) => !x.pending).reduce((t, x) => t + x.amount, 0))} บาท
@@ -707,8 +707,8 @@ function ProcurementPage() {
                       </td>
                     </tr>
                   )}
-                  <tr className={`border-t ${e.pending ? "bg-amber-50/70 hover:bg-amber-100/70" : k === "utility" ? "bg-sky-50 hover:bg-sky-100" : k === "memo" ? "bg-amber-50 hover:bg-amber-100" : egp ? "bg-red-50 text-red-700 hover:bg-red-100" : "hover:bg-muted/30"}`}>
-                    <td className="p-3">
+                  <tr className={`flow-root border-t px-3 py-2.5 md:table-row md:px-0 md:py-0 ${e.pending ? "bg-amber-50/70 hover:bg-amber-100/70" : k === "utility" ? "bg-sky-50 hover:bg-sky-100" : k === "memo" ? "bg-amber-50 hover:bg-amber-100" : egp ? "bg-red-50 text-red-700 hover:bg-red-100" : "hover:bg-muted/30"}`}>
+                    <td className="inline-block px-0 py-1 align-middle md:table-cell md:p-3">
                       {e.pending ? (
                         <>
                           <Badge variant="outline" className="border-amber-400 bg-amber-100 text-amber-900">รอเลข บค</Badge>
@@ -716,8 +716,8 @@ function ProcurementPage() {
                         </>
                       ) : <Badge variant="outline">{e.ref}</Badge>}
                     </td>
-                    <td className="whitespace-nowrap p-3">{formatThaiDate(e.date)}</td>
-                    <td className="p-3">
+                    <td className="inline-block whitespace-nowrap px-2 py-1 align-middle text-xs text-muted-foreground md:table-cell md:p-3 md:text-sm md:text-inherit">{formatThaiDate(e.date)}</td>
+                    <td className="block px-0 py-1 md:table-cell md:p-3">
                       <div>{e.description}</div>
                       {egp || jobs[e.ref]?.done ? (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -726,8 +726,8 @@ function ProcurementPage() {
                         </div>
                       ) : null}
                     </td>
-                    <td className={`p-3 text-right tabular-nums ${egp ? "font-bold text-red-600" : ""}`}>{formatMoney(e.amount)}</td>
-                    <td className="p-3">
+                    <td className={`inline-block py-1 pr-3 text-left tabular-nums md:table-cell md:p-3 md:text-right ${egp ? "font-bold text-red-600" : "font-semibold md:font-normal"}`}>{formatMoney(e.amount)}</td>
+                    <td className="inline-block px-0 py-1 align-middle md:table-cell md:p-3">
                       {e.pending ? <Badge className="bg-amber-500 hover:bg-amber-500">{kindLabel.lunch}</Badge> : <select className={`h-8 rounded-md border px-1 text-xs ${k === "utility" ? "border-sky-300 bg-sky-100 text-sky-900" : k === "memo" ? "border-amber-300 bg-amber-100 text-amber-900" : "bg-background"}`} value={k} onChange={(ev) => chooseKind(e, ev.target.value as JobKind)}>
                         <option value="unknown">{kindLabel.unknown}</option>
                         <option value="buy">{kindLabel.buy}</option>
@@ -739,7 +739,7 @@ function ProcurementPage() {
                       </select>}
                       {!e.pending && !kinds[e.ref] && budgetKinds[e.ref] === k ? <p className="mt-0.5 text-[10px] text-emerald-600">จากระบบงบประมาณ</p> : null}
                     </td>
-                    <td className="p-3 text-right">
+                    <td className="float-right px-0 py-1 md:float-none md:table-cell md:p-3 md:text-right">
                       <Button size="sm" variant={e.pending ? "outline" : "default"} onClick={() => setSelected(e.ref)}>{e.pending ? "เตรียมเอกสาร" : "ทำเอกสาร"}</Button>
                     </td>
                   </tr>
