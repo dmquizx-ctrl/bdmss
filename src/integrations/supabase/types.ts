@@ -14,6 +14,28 @@ export type Database = {
   }
   public: {
     Tables: {
+      lunch_jobs: {
+        Row: {
+          data: NonNullable<Json>
+          key: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          data: NonNullable<Json>
+          key: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          data?: NonNullable<Json>
+          key?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           classroom: string | null
@@ -64,6 +86,52 @@ export type Database = {
           id?: string
           role?: Database["public"]["Enums"]["app_role"]
           user_id?: string
+        }
+        Relationships: []
+      }
+      vendors: {
+        Row: {
+          address1: string
+          address2: string
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          phone: string
+          rep_name: string
+          rep_pos: string
+          tax_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          address1?: string
+          address2?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          phone?: string
+          rep_name?: string
+          rep_pos?: string
+          tax_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          address1?: string
+          address2?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          phone?: string
+          rep_name?: string
+          rep_pos?: string
+          tax_id?: string
+          updated_at?: string
+          updated_by?: string | null
         }
         Relationships: []
       }
