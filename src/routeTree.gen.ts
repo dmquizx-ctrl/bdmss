@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as BudgetRouteImport } from './routes/budget'
 import { Route as DashboardRouteImport } from './routes/dashboard'
+import { Route as MaterialsRouteImport } from './routes/materials'
 import { Route as ProcurementRouteImport } from './routes/procurement'
 import { Route as VendorsRouteImport } from './routes/vendors'
 
@@ -30,6 +31,11 @@ const DashboardRoute = DashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MaterialsRoute = MaterialsRouteImport.update({
+  id: '/materials',
+  path: '/materials',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProcurementRoute = ProcurementRouteImport.update({
   id: '/procurement',
   path: '/procurement',
@@ -45,6 +51,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/budget': typeof BudgetRoute
   '/dashboard': typeof DashboardRoute
+  '/materials': typeof MaterialsRoute
   '/procurement': typeof ProcurementRoute
   '/vendors': typeof VendorsRoute
 }
@@ -52,6 +59,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/budget': typeof BudgetRoute
   '/dashboard': typeof DashboardRoute
+  '/materials': typeof MaterialsRoute
   '/procurement': typeof ProcurementRoute
   '/vendors': typeof VendorsRoute
 }
@@ -60,21 +68,32 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/budget': typeof BudgetRoute
   '/dashboard': typeof DashboardRoute
+  '/materials': typeof MaterialsRoute
   '/procurement': typeof ProcurementRoute
   '/vendors': typeof VendorsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/budget' | '/dashboard' | '/procurement' | '/vendors'
+  fullPaths:
+    '/' | '/budget' | '/dashboard' | '/materials' | '/procurement' | '/vendors'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/budget' | '/dashboard' | '/procurement' | '/vendors'
-  id: '__root__' | '/' | '/budget' | '/dashboard' | '/procurement' | '/vendors'
+  to:
+    '/' | '/budget' | '/dashboard' | '/materials' | '/procurement' | '/vendors'
+  id:
+    | '__root__'
+    | '/'
+    | '/budget'
+    | '/dashboard'
+    | '/materials'
+    | '/procurement'
+    | '/vendors'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   BudgetRoute: typeof BudgetRoute
   DashboardRoute: typeof DashboardRoute
+  MaterialsRoute: typeof MaterialsRoute
   ProcurementRoute: typeof ProcurementRoute
   VendorsRoute: typeof VendorsRoute
 }
@@ -102,6 +121,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/materials': {
+      id: '/materials'
+      path: '/materials'
+      fullPath: '/materials'
+      preLoaderRoute: typeof MaterialsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/procurement': {
       id: '/procurement'
       path: '/procurement'
@@ -123,6 +149,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   BudgetRoute: BudgetRoute,
   DashboardRoute: DashboardRoute,
+  MaterialsRoute: MaterialsRoute,
   ProcurementRoute: ProcurementRoute,
   VendorsRoute: VendorsRoute,
 }
